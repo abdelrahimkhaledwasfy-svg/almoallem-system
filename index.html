@@ -3107,49 +3107,51 @@
 
     <script>
         // ==================== DATA STORAGE ====================
-        let products = JSON.parse(localStorage.getItem('products')) || [
+        // (2026-11-27) لو نسخة البيانات المحفوظة على الجهاز بايظة، منوقفش السيستم كله — بنتجاهلها والسحابة بتملاها تاني
+        function lsParse(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { console.error('local data corrupted:', k); (window.__bootErrs = window.__bootErrs || []).push('local ' + k); return null; } }
+        let products = lsParse('products') || [
             { code: 'P001', name: 'منتج تجريبي 1', unit: 'قطعة', price: 100, cost: 70, minStock: 10 },
             { code: 'P002', name: 'منتج تجريبي 2', unit: 'كرتونة', price: 250, cost: 180, minStock: 5 },
             { code: 'P003', name: 'منتج تجريبي 3', unit: 'كيلو', price: 45, cost: 30, minStock: 20 }
         ];
-        let customers = JSON.parse(localStorage.getItem('customers')) || [];
-        let suppliers = JSON.parse(localStorage.getItem('suppliers')) || [];
-        let salesmen = JSON.parse(localStorage.getItem('salesmen')) || [];
-        let invoices = JSON.parse(localStorage.getItem('invoices')) || [];
-        let purchaseInvoices = JSON.parse(localStorage.getItem('purchaseInvoices')) || [];
-        let inventory = JSON.parse(localStorage.getItem('inventory')) || {};
-        let stockMovements = JSON.parse(localStorage.getItem('stockMovements')) || [];
-        let expenses = JSON.parse(localStorage.getItem('expenses')) || [];
-        let treasury = JSON.parse(localStorage.getItem('treasury')) || [];
-        let salesReturns = JSON.parse(localStorage.getItem('salesReturns')) || [];
-        let purchaseReturns = JSON.parse(localStorage.getItem('purchaseReturns')) || [];
+        let customers = lsParse('customers') || [];
+        let suppliers = lsParse('suppliers') || [];
+        let salesmen = lsParse('salesmen') || [];
+        let invoices = lsParse('invoices') || [];
+        let purchaseInvoices = lsParse('purchaseInvoices') || [];
+        let inventory = lsParse('inventory') || {};
+        let stockMovements = lsParse('stockMovements') || [];
+        let expenses = lsParse('expenses') || [];
+        let treasury = lsParse('treasury') || [];
+        let salesReturns = lsParse('salesReturns') || [];
+        let purchaseReturns = lsParse('purchaseReturns') || [];
         // تسويات يدوية لمديونية المورد (متاحة للمدير بس) — بتتضاف كفرق فوق الرصيد المحسوب من الفواتير
         // والسندات، بدل ما نمسح أو نلمس الفواتير القديمة نفسها، عشان يفضل عندنا تتبع كامل لأي تصحيح
-        let supplierAdjustments = JSON.parse(localStorage.getItem('supplierAdjustments')) || [];
-        let users = JSON.parse(localStorage.getItem('users')) || [
+        let supplierAdjustments = lsParse('supplierAdjustments') || [];
+        let users = lsParse('users') || [
             { id: 1, username: 'admin', password: 'admin123', fullName: 'مدير النظام', role: 'admin', active: true, lastLogin: null }
         ];
-        let auditLog = JSON.parse(localStorage.getItem('auditLog')) || [];
-        let appCategories = JSON.parse(localStorage.getItem('appCategories')) || [];
-        let appBrands = JSON.parse(localStorage.getItem('appBrands')) || [];
-        let activationCodes = JSON.parse(localStorage.getItem('activationCodes')) || [];
-        let requireActivationCode = JSON.parse(localStorage.getItem('requireActivationCode') || 'false');
-        let loyaltySettings = JSON.parse(localStorage.getItem('loyaltySettings')) || { pointsPerAmount: 10, pointValue: 1 };
-        let appBanners = JSON.parse(localStorage.getItem('appBanners')) || [];
-        let appOffers = JSON.parse(localStorage.getItem('appOffers')) || [];
-        let appCities = JSON.parse(localStorage.getItem('appCities')) || [];
-        let appRegions = JSON.parse(localStorage.getItem('appRegions')) || [];
-        let appNeighborhoods = JSON.parse(localStorage.getItem('appNeighborhoods')) || [];
-        let appNotifications = JSON.parse(localStorage.getItem('appNotifications')) || [];
+        let auditLog = lsParse('auditLog') || [];
+        let appCategories = lsParse('appCategories') || [];
+        let appBrands = lsParse('appBrands') || [];
+        let activationCodes = lsParse('activationCodes') || [];
+        let requireActivationCode = (lsParse('requireActivationCode') ?? JSON.parse('false'));
+        let loyaltySettings = lsParse('loyaltySettings') || { pointsPerAmount: 10, pointValue: 1 };
+        let appBanners = lsParse('appBanners') || [];
+        let appOffers = lsParse('appOffers') || [];
+        let appCities = lsParse('appCities') || [];
+        let appRegions = lsParse('appRegions') || [];
+        let appNeighborhoods = lsParse('appNeighborhoods') || [];
+        let appNotifications = lsParse('appNotifications') || [];
         // مناطق التسليم: تجميعة أكبر من "أحياء البيع" (ASWAN_NEIGHBORHOODS في الأبليكشن) - كل منطقة
         // تسليم بتضم كذا حي بيع مع بعض، عشان تقارير التجهيز والتسليم تتقسم على أساسها
-        let deliveryZones = JSON.parse(localStorage.getItem('deliveryZones')) || [];
-        let neighborhoodZoneMap = JSON.parse(localStorage.getItem('neighborhoodZoneMap')) || {};
+        let deliveryZones = lsParse('deliveryZones') || [];
+        let neighborhoodZoneMap = lsParse('neighborhoodZoneMap') || {};
         // تارجت المناديب الشهري: { 'YYYY-MM': { كود المندوب: المبلغ } } — بيتحدد من داشبورد مشرف المبيعات
-        let salesTargets = JSON.parse(localStorage.getItem('salesTargets')) || {};
+        let salesTargets = lsParse('salesTargets') || {};
         // بيانات الفاتورة المطبوعة للعميل (لوجو، تليفونات، عنوان، سياسة المرتجع...)
-        let invoiceSettings = JSON.parse(localStorage.getItem('invoiceSettings')) || {};
-        let currentUser = JSON.parse(localStorage.getItem('currentUser')) || null;
+        let invoiceSettings = lsParse('invoiceSettings') || {};
+        let currentUser = lsParse('currentUser') || null;
 
         const ROLES = {
             admin: { label: 'مدير النظام', sections: ['*'] },
@@ -3626,7 +3628,8 @@
                 setupStaleTabAutoRefresh();
             } catch (e) {
                 console.error('Firebase init error:', e);
-                updateSyncBadge('error');
+                window.__fbInitErr = (e && e.message) || String(e);
+                try { updateSyncBadge('error'); } catch (x) {}
             }
         }
 
@@ -6066,21 +6069,25 @@
         }
 
         // ==================== INITIALIZATION ====================
+        // (2026-11-27) كل خطوة لوحدها: لو أي خطوة وقعت بسبب بيانات قديمة محفوظة على الجهاز، الباقي يكمل —
+        // وأهم حاجة الاتصال بالسحابة (initFirebaseSync) بيشتغل دايمًا، وإلا الدخول نفسه مبيشتغلش
+        window.__bootErrs = window.__bootErrs || [];
+        function bootStep(name, fn) { try { fn(); } catch (e) { console.error('boot step failed:', name, e); window.__bootErrs.push(name + ': ' + ((e && e.message) || e)); } }
         document.addEventListener('DOMContentLoaded', function() {
-            updateDate();
-            initInventory();
-            loadAllData();
-            initInvoice();
-            initPurchaseInvoice();
-            initSalesReturn();
-            initPurchaseReturn();
-            initChartDates();
-            initProfitChartDates();
-            initExpenseDates();
-            setInterval(updateDate, 60000);
+            bootStep('updateDate', updateDate);
+            bootStep('initInventory', initInventory);
+            bootStep('loadAllData', loadAllData);
+            bootStep('initInvoice', initInvoice);
+            bootStep('initPurchaseInvoice', initPurchaseInvoice);
+            bootStep('initSalesReturn', initSalesReturn);
+            bootStep('initPurchaseReturn', initPurchaseReturn);
+            bootStep('initChartDates', initChartDates);
+            bootStep('initProfitChartDates', initProfitChartDates);
+            bootStep('initExpenseDates', initExpenseDates);
+            setInterval(function() { try { updateDate(); } catch (e) {} }, 60000);
             document.getElementById('loginOverlay').style.display = 'flex'; // قفل افتراضي لحد ما نتأكد من الجلسة الحقيقية
-            initFirebaseSync();
-            applyMobileLayoutFix();
+            bootStep('initFirebaseSync', initFirebaseSync);
+            bootStep('applyMobileLayoutFix', applyMobileLayoutFix);
         });
 
         // ==================== AUTH & PERMISSIONS ====================
@@ -6129,7 +6136,15 @@
             if (!user) {
                 // الجهاز ده لسه ماعندوش قايمة الموظفين (بقت مكان خاص بالموظفين بس): ندخل الأول، وبعدين نقرا الصلاحية
                 if (!username || !password) { errorEl.textContent = 'اكتب اسم المستخدم وكلمة المرور'; errorEl.style.display = 'block'; return; }
-                if (!auth || !db) { errorEl.textContent = 'السيستم مش قادر يتصل بالسحابة على المتصفح ده (النت، أو إضافة/برنامج حماية بيمنع Firebase). اعمل Ctrl+F5، ولو فضلت جرّب نافذة Incognito'; errorEl.style.display = 'block'; return; }
+                if ((!auth || !db) && typeof firebase !== 'undefined') {
+                    // محاولة تانية للاتصال (لو أول مرة وقعت)
+                    try { if (!firebase.apps.length) firebase.initializeApp(firebaseConfig); db = db || firebase.firestore(); auth = auth || firebase.auth(); } catch (e) { window.__fbInitErr = (e && e.message) || String(e); }
+                }
+                if (!auth || !db) {
+                    const why = typeof firebase === 'undefined' ? 'ملفات Firebase ما اتحملتش (النت أو إضافة/برنامج حماية بيمنع gstatic.com)' : ('الاتصال وقع: ' + (window.__fbInitErr || (window.__bootErrs || []).join(' | ') || 'سبب مش معروف'));
+                    errorEl.textContent = 'السيستم مش قادر يتصل بالسحابة على المتصفح ده — ' + why + '. اعمل Ctrl+F5، ولو فضلت جرّب نافذة Incognito (Ctrl+Shift+N)';
+                    errorEl.style.display = 'block'; return;
+                }
                 const btn0 = document.getElementById('loginSubmitBtn'); if (btn0) btn0.disabled = true;
                 const email = pseudoEmailForUsername(username);
                 auth.signInWithEmailAndPassword(email, password).then(function() {
