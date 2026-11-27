@@ -1,26 +1,20 @@
-// تشخيص (قراية بس): آخر الإشعارات والعمليات + تجربة سيرفر الإشعارات برقم وهمي
+// تشخيص (قراية بس): حسابات الدخول للسيستم
 process.env.TZ = 'Africa/Cairo';
 const admin = require('../functions/node_modules/firebase-admin');
 admin.initializeApp({ projectId: 'almoallem-system' });
 const db = admin.firestore();
+const t = s => s ? new Date(s).toLocaleString('en-GB') : '-';
 (async () => {
-  const from = Date.now() - 6 * 3600e3;
-  const log = await db.collection('meta').doc('notifLog').get();
-  console.log('== notifLog (آخر 8)');
-  ((log.exists && log.data().items) || []).slice(0, 8).forEach(x => console.log(new Date(x.createdAt).toLocaleString('en-GB'), '|', x.targetLabel, '|', x.title, '| reached', x.reached, '/', x.total, '|', x.by));
-  console.log('== audit (آخر 6 ساعات، فيها إشعار/طلب/حالة)');
-  const au = await db.collection('auditLogRecords').orderBy('date', 'desc').limit(400).get();
-  au.docs.map(d => d.data()).filter(x => new Date(x.date).getTime() >= from && /إشعار|طلب|حالة|تجهيز|تسليم/.test((x.type || '') + (x.details || ''))).slice(0, 40)
-    .forEach(x => console.log(new Date(x.date).toLocaleTimeString('en-GB'), '|', x.fullName, '|', x.type, '|', String(x.details || '').slice(0, 140)));
-  const ns = await db.collection('meta').doc('notifSettings').get();
-  console.log('== autoNotif settings', JSON.stringify((ns.data() || {}).autoNotif || null));
-  console.log('== proxy probe (رقم وهمي)');
-  for (const t of ['01000000000', 'rep_ZZZ']) {
-    try { const r = await fetch('https://noisy-glitter-c1b3.abdelrahimkhaledwasfy.workers.dev', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://abdelrahimkhaledwasfy-svg.github.io' }, body: JSON.stringify({ targetPhone: t, title: 'test', message: 'test' }) });
-      console.log(t, r.status, (await r.text()).slice(0, 400)); } catch (e) { console.log(t, 'ERR', e.message); }
-  }
-  // عيّنة: كام عميل في appCustomers وعندهم تسجيل إشعارات
-  const ac = await db.collection('appCustomers').select('phone', 'onesignalId', 'pushId', 'notifOk').limit(5).get();
-  console.log('== appCustomers sample fields', ac.docs.map(d => Object.keys(d.data()).join(',')).join(' / '));
+  console.log('== حسابات الدخول (Firebase Auth) — أنظمة السيستم بس');
+  const list = await admin.auth().listUsers(1000);
+  list.users.filter(u => /@almoallem-system\.local$/.test(u.email || '')).forEach(u =>
+    console.log(u.email, '| disabled:', u.disabled, '| created:', t(u.metadata.creationTime), '| last sign-in:', t(u.metadata.lastSignInTime), '| last refresh:', t(u.metadata.lastRefreshTime)));
+  console.log('== systemRoles/main');
+  const r = await db.collection('systemRoles').doc('main').get();
+  Object.entries((r.exists && r.data()) || {}).forEach(([k, v]) => console.log(k, '|', v && v.username, '|', v && v.role, '| active:', v && v.active));
+  console.log('== آخر تسجيلات دخول (audit)');
+  const au = await db.collection('auditLogRecords').orderBy('date', 'desc').limit(1500).get();
+  au.docs.map(d => d.data()).filter(x => /تسجيل (دخول|خروج)/.test(x.type || '')).slice(0, 15).forEach(x => console.log(t(x.date), '|', x.username, '|', x.fullName, '|', x.type));
+  console.log('== serverStatus'); const ss = await db.collection('meta').doc('serverStatus').get(); console.log(JSON.stringify(ss.data() || {}).slice(0, 600));
   process.exit(0);
-})().catch(e => { console.log('diag failed', e.message); process.exit(0); });
+})().catch(e => { console.log('diag failed', e.code, e.message); process.exit(0); });
