@@ -5957,15 +5957,47 @@
             if (!zones.length) return toggle + `<div class="empty-state"><i class="fas fa-boxes"></i><h3>مفيش طلبات "${ROUTE_STATUS_LABEL[routesStatus]}" دلوقتي</h3></div>`;
             const unassigned = isRep ? zones.filter(z => z.key.startsWith('__')).reduce((n, z) => n + z.orders.length, 0) : 0;
             const warn = unassigned ? `<div style="background:#FFF4E5;border:1px solid #F0B429;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px;"><i class="fas fa-exclamation-triangle"></i> فيه ${unassigned} طلب من غير مندوب تسليم واحد محدد — حددهم من صفحة الطلبات (علّم عليهم ← "تحديد مندوب التسليم للمحدد") عشان يدخلوا في بيان المندوب.</div>` : '';
-            return toggle + warn + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;"><button class="btn btn-primary btn-sm" onclick="printRoute(null,'prep')"><i class="fas fa-boxes"></i> طباعة تجميع ${isRep ? 'كل المناديب' : 'كل الخطوط'}</button><button class="btn btn-success btn-sm" onclick="printRoute(null,'bundle')"><i class="fas fa-file-invoice"></i> طباعة البيانات والفواتير ${isRep ? 'لكل المناديب' : 'لكل الخطوط'}</button><button class="btn btn-secondary btn-sm" onclick="printAllRoutesPrepTotal()"><i class="fas fa-layer-group"></i> إجمالي التجميع في صفحة</button></div>` +
-                zones.map(z => {
+            const printAllBtns = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;"><button class="btn btn-primary btn-sm" onclick="printRoute(null,'prep')"><i class="fas fa-boxes"></i> طباعة تجميع ${isRep ? 'كل المناديب' : 'كل الخطوط'}</button><button class="btn btn-success btn-sm" onclick="printRoute(null,'bundle')"><i class="fas fa-file-invoice"></i> طباعة البيانات والفواتير ${isRep ? 'لكل المناديب' : 'لكل الخطوط'}</button><button class="btn btn-secondary btn-sm" onclick="printAllRoutesPrepTotal()"><i class="fas fa-layer-group"></i> إجمالي التجميع في صفحة</button></div>`;
+            const cardHtml = (z) => {
                     const q = encodeURIComponent(z.key).replace(/'/g, '%27');
                     const rows = Object.values(z.products).sort((a, b) => (a.brand || 'ي').localeCompare(b.brand || 'ي', 'ar') || a.name.localeCompare(b.name, 'ar'))
                         .map(p => `<tr style="cursor:pointer;" title="دوس تشوف مين طالبه" onclick="showPrepLineDetail(decodeURIComponent('${q}'), decodeURIComponent('${encodeURIComponent(p.key).replace(/'/g, '%27')}'))"><td>${escapeHtml(p.name)}${p.odd ? ` <span class="badge badge-warning">⚠ وحدة مختلفة: ${escapeHtml(p.unit)}</span>` : ''}${p.brand ? `<div style="font-size:11px;color:var(--text-light);">${escapeHtml(p.brand)}</div>` : ''}</td><td style="text-align:center;font-weight:800;">${escapeHtml(formatTwoUnits(p.total, p.unit, p.sec))} <i class="fas fa-search" style="font-size:11px;color:var(--text-light);"></i></td></tr>`).join('');
                     return `<div class="card" style="margin-bottom:14px;"><div class="card-header"><div class="card-title">${z.kind === 'rep' ? (z.key.startsWith('__') ? '⚠️' : '👤') : '📍'} ${escapeHtml(z.name)} <span style="font-weight:400;color:var(--text-light);font-size:13px;">(${z.orders.length} طلب${z.kind === 'rep' ? (routeGroupZonesText(z) ? ' · ' + escapeHtml(routeGroupZonesText(z)) : '') : (zoneRepsNames(z.name) ? ' · ' + escapeHtml(zoneRepsNames(z.name)) : '')})</span>${lateOrdersCount(z.orders) ? ` <span class="badge badge-danger">منهم ${lateOrdersCount(z.orders)} متأخر من يوم سابق</span>` : ''}</div>
                         <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="printRoute(decodeURIComponent('${q}'),'prep')"><i class="fas fa-boxes"></i> التجميع</button><button class="btn btn-success btn-sm" onclick="printRoute(decodeURIComponent('${q}'),'bundle')"><i class="fas fa-file-invoice"></i> البيان + الفواتير</button></div></div>
                         <div class="table-container"><table><thead><tr><th>الصنف</th><th>الكمية</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
-                }).join('');
+            };
+
+            // (2026-11-27) بطلب عيسى: شريط بأسماء المناديب فوق (ثابت وانت نازل) — تدوس على مندوب يظهرلك بتاعه بس،
+            // و"الكل" بيعرض جدول صغير بدل كل الأصناف تحت بعض. الطباعة زي ما هي.
+            let sel = prepSelKey; if (sel !== '__ALL__' && !zones.some(z => z.key === sel)) sel = zones[0].key;
+            const val = z => z.orders.reduce((a, o) => a + (Number(o.total) || 0), 0);
+            const icon = z => z.kind === 'rep' ? (z.key.startsWith('__') ? '⚠️' : '👤') : '📍';
+            const enc = k => encodeURIComponent(k).replace(/'/g, '%27');
+            const chip = (key, label, sub, on, warnC) => `<button type="button" onclick="setPrepSel(decodeURIComponent('${enc(key)}'))" style="border:1.5px solid ${on ? 'var(--primary)' : warnC ? '#F0B429' : 'var(--border,#ddd)'};background:${on ? 'var(--primary)' : warnC ? '#FFF8E6' : 'var(--card-bg,#fafafa)'};color:${on ? '#fff' : 'inherit'};border-radius:22px;padding:8px 14px;font-family:inherit;font-size:13.5px;cursor:pointer;">${label} <span style="opacity:.75;font-size:12px;">${sub}</span></button>`;
+            const totalOrders = zones.reduce((n, z) => n + z.orders.length, 0);
+            const chips = `<div style="position:sticky;top:-1px;z-index:5;background:var(--card-bg,#fff);padding:8px 0 10px;margin-bottom:12px;border-bottom:1px solid var(--border,#eee);display:flex;gap:8px;flex-wrap:wrap;">` +
+                chip('__ALL__', '📋 <b>الكل</b>', `${zones.length} ${isRep ? 'مناديب' : 'خطوط'} · ${totalOrders} طلب`, sel === '__ALL__') +
+                zones.map(z => chip(z.key, `${icon(z)} <b>${escapeHtml(z.name)}</b>`, `${z.orders.length} طلب`, sel === z.key, z.key.startsWith('__'))).join('') + `</div>`;
+            let body;
+            if (sel === '__ALL__') {
+                body = printAllBtns + `<div class="table-container"><table><thead><tr><th>${isRep ? 'المندوب' : 'خط السير'}</th><th>الطلبات</th><th>القيمة</th><th>الأصناف</th><th></th></tr></thead><tbody>` +
+                    zones.map(z => `<tr><td style="cursor:pointer;" onclick="setPrepSel(decodeURIComponent('${enc(z.key)}'))"><b>${icon(z)} ${escapeHtml(z.name)}</b>${lateOrdersCount(z.orders) ? ` <span class="badge badge-danger">${lateOrdersCount(z.orders)} متأخر</span>` : ''}</td><td>${z.orders.length}</td><td>${Math.round(val(z)).toLocaleString('en-US')} ج.م</td><td>${Object.keys(z.products).length}</td>` +
+                        `<td style="white-space:nowrap;"><button class="btn btn-primary btn-sm" onclick="printRoute(decodeURIComponent('${enc(z.key)}'),'prep')"><i class="fas fa-boxes"></i> التجميع</button> <button class="btn btn-success btn-sm" onclick="printRoute(decodeURIComponent('${enc(z.key)}'),'bundle')"><i class="fas fa-file-invoice"></i> البيان + الفواتير</button></td></tr>`).join('') + `</tbody></table></div>`;
+            } else {
+                const i = zones.findIndex(z => z.key === sel), z = zones[i], prev = zones[i - 1], next = zones[i + 1];
+                const nav = `<div style="display:flex;justify-content:space-between;gap:8px;margin:-6px 0 14px;font-size:13.5px;">` +
+                    (prev ? `<a href="javascript:void(0)" onclick="setPrepSel(decodeURIComponent('${enc(prev.key)}'))">→ اللي قبله: ${escapeHtml(prev.name)}</a>` : '<span></span>') +
+                    (next ? `<a href="javascript:void(0)" onclick="setPrepSel(decodeURIComponent('${enc(next.key)}'))">اللي بعده: ${escapeHtml(next.name)} ←</a>` : '<span></span>') + `</div>`;
+                body = `<div style="font-size:13px;color:var(--text-light);margin-bottom:6px;">قيمة الطلبات: <b>${Math.round(val(z)).toLocaleString('en-US')} ج.م</b></div>` + cardHtml(z) + nav;
+            }
+            return toggle + warn + chips + body;
+        }
+        let prepSelKey = (() => { try { return localStorage.getItem('prepSelKey') || '__ALL__'; } catch (e) { return '__ALL__'; } })();
+        function setPrepSel(k) {
+            prepSelKey = k; try { localStorage.setItem('prepSelKey', k); } catch (e) {}
+            const el = document.getElementById('prepZonesReportContent'); if (!el) return;
+            el.innerHTML = buildPrepZonesReportHtml();
+            try { const m = el.closest('.modal-body') || el.parentElement; if (m) m.scrollTop = 0; } catch (e) {}
         }
 
         // تفصيل صنف في المجمّع: كل فاتورة وكميتها، عشان أي حد يراجع المجمّع على الفواتير
