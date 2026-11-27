@@ -3505,7 +3505,7 @@
             if (c === 'auth/user-disabled') return 'هذا الحساب موقوف، الرجاء التواصل مع مدير النظام';
             if (e && e.message === 'inactive') return 'هذا الحساب موقوف، الرجاء التواصل مع مدير النظام';
             if (e && e.message === 'norole') return 'الحساب ده مالوش صلاحية على السيستم — كلم مدير النظام';
-            return 'اسم المستخدم أو كلمة المرور غير صحيحة';
+            return 'اسم المستخدم أو كلمة المرور غير صحيحة' + (c ? ' [' + c.replace('auth/', '') + ']' : (e && e.message ? ' [' + String(e.message).slice(0, 60) + ']' : ''));
         }
         function pseudoEmailForUsername(username) {
             const clean = loginDigits(username).trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
@@ -6090,10 +6090,14 @@
             const username = loginDigits(document.getElementById('loginUsername').value).trim();
             const password = document.getElementById('loginPassword').value;
             const errorEl = document.getElementById('loginError');
-            const user = users.find(u => u.username.trim().toLowerCase() === username.toLowerCase());
+            let user = users.find(u => loginDigits(u.username).trim().toLowerCase() === username.toLowerCase());
+            // (2026-11-27) قايمة الموظفين المحفوظة على الجهاز ممكن تكون قديمة (باسورد قديم/مش متعلّم إنه اترحّل)،
+            // فلو الباسورد مش مطابق للنسخة المحلية، بنسأل السحابة نفسها بدل ما نقول "غلط" على طول
+            if (user && !user.authMigrated && user.password !== password) user = null;
             if (!user) {
                 // الجهاز ده لسه ماعندوش قايمة الموظفين (بقت مكان خاص بالموظفين بس): ندخل الأول، وبعدين نقرا الصلاحية
-                if (!auth || !db || !username || !password) { errorEl.textContent = 'اسم المستخدم أو كلمة المرور غير صحيحة'; errorEl.style.display = 'block'; return; }
+                if (!username || !password) { errorEl.textContent = 'اكتب اسم المستخدم وكلمة المرور'; errorEl.style.display = 'block'; return; }
+                if (!auth || !db) { errorEl.textContent = 'السيستم مش قادر يتصل بالسحابة على المتصفح ده (النت، أو إضافة/برنامج حماية بيمنع Firebase). اعمل Ctrl+F5، ولو فضلت جرّب نافذة Incognito'; errorEl.style.display = 'block'; return; }
                 const btn0 = document.getElementById('loginSubmitBtn'); if (btn0) btn0.disabled = true;
                 const email = pseudoEmailForUsername(username);
                 auth.signInWithEmailAndPassword(email, password).then(function() {
