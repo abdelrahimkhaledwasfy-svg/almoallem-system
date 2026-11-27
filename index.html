@@ -3495,8 +3495,20 @@
             }
             return secondaryAuthApp.auth();
         }
+        // (2026-11-27) لو الكيبورد عربي، الأرقام بتتكتب ٠١١... فكان الدخول برقم الموبايل بيقول "غلط" — بنحولها لأرقام عادية
+        function loginDigits(v) { return String(v || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); }
+        // بيقول السبب الحقيقي بدل "غلط" على طول
+        function loginErrMsg(e) {
+            const c = (e && e.code) || '';
+            if (c === 'auth/too-many-requests') return 'محاولات دخول غلط كتير من الجهاز ده — Firebase قافل الدخول مؤقتًا. استنى ربع ساعة وجرب تاني بالباسورد الصح';
+            if (c === 'auth/network-request-failed') return 'مفيش اتصال بالنت (أو النت ضعيف) — اتأكد من النت وجرب تاني';
+            if (c === 'auth/user-disabled') return 'هذا الحساب موقوف، الرجاء التواصل مع مدير النظام';
+            if (e && e.message === 'inactive') return 'هذا الحساب موقوف، الرجاء التواصل مع مدير النظام';
+            if (e && e.message === 'norole') return 'الحساب ده مالوش صلاحية على السيستم — كلم مدير النظام';
+            return 'اسم المستخدم أو كلمة المرور غير صحيحة';
+        }
         function pseudoEmailForUsername(username) {
-            const clean = (username || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+            const clean = loginDigits(username).trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
             return clean + '@almoallem-system.local';
         }
         function upsertSystemRole(pseudoEmail, data) {
@@ -6075,7 +6087,7 @@
         }
 
         function attemptLogin() {
-            const username = document.getElementById('loginUsername').value.trim();
+            const username = loginDigits(document.getElementById('loginUsername').value).trim();
             const password = document.getElementById('loginPassword').value;
             const errorEl = document.getElementById('loginError');
             const user = users.find(u => u.username.trim().toLowerCase() === username.toLowerCase());
@@ -6099,7 +6111,7 @@
                     showSection(getHomeSection());
                 }).catch(function(e) {
                     if (btn0) btn0.disabled = false;
-                    errorEl.textContent = (e && e.message === 'inactive') ? 'هذا الحساب موقوف، الرجاء التواصل مع مدير النظام' : 'اسم المستخدم أو كلمة المرور غير صحيحة';
+                    console.error('Auth sign-in failed:', e); errorEl.textContent = loginErrMsg(e);
                     errorEl.style.display = 'block';
                 });
                 return;
@@ -6142,7 +6154,7 @@
                 // مستخدم اتترحّل بالفعل لـ Firebase Authentication - تسجيل الدخول العادي
                 auth.signInWithEmailAndPassword(pseudoEmail, password).then(finishLogin).catch(function(err) {
                     console.error('Auth sign-in failed:', err);
-                    showLoginError('اسم المستخدم أو كلمة المرور غير صحيحة');
+                    showLoginError(loginErrMsg(err));
                 });
                 return;
             }
