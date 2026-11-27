@@ -15533,6 +15533,36 @@
             if (!codes.length) { showToast('اكتب تكلفة لصنف واحد على الأقل', 'warning'); return; }
             if (!confirm(`اعتماد التكلفة لـ ${codes.length} صنف وإعادة حساب ربح الفواتير اللي اتسجلت بتكلفة صفر؟`)) return;
             const st = document.getElementById('zcStatus'); if (st) st.textContent = 'جاري الحفظ...';
+            const r = await applyCostsCore(set, false);
+            if (st) st.textContent = '';
+            showToast(`تم ✓ — ${codes.length} صنف، و${r.touched} فاتورة اتعاد حساب ربحها`, 'success', 7000);
+            try { renderProfitAudit(); updateDashboardStats(); } catch (e) {}
+            openZeroCostFix();
+        }
+        // (2026-11-27) تلقائي: أي صنف تكلفته صفر وليه فاتورة شراء → تكلفته بتبقى سعر آخر فاتورة شراء، وفواتير البيع
+        // اللي اتسجلت بتكلفة صفر بيتعاد حساب ربحها. بيشتغل لوحده على جهاز المدير/المحاسب (بعد التحميل بدقيقتين وكل ساعة).
+        // الأصناف اللي مالهاش ولا فاتورة شراء بتفضل زي ما هي (ظاهرة في "مراجعة الربحية").
+        async function autoFixZeroCost() {
+            try {
+                if (!db || !currentUser || !['admin', 'accountant'].includes(xlRole()) || !isCloudReady()) return;
+                if (!products.length || !purchaseInvoices.length || window._autoCostRunning) return;
+                const set = {};
+                products.forEach(p => {
+                    if (costOfNow(p.code) > 0) return;
+                    const sg = suggestCostFor(p.code);
+                    if (sg && /^آخر فاتورة شراء/.test(sg.src) && sg.cost > 0) set[p.code] = Math.round(sg.cost * 100) / 100;
+                });
+                if (!Object.keys(set).length) return;
+                window._autoCostRunning = true;
+                const r = await applyCostsCore(set, true);
+                showToast(`اتحطت تكلفة تلقائي لـ ${Object.keys(set).length} صنف من آخر فاتورة شراء، واتعاد حساب ربح ${r.touched} فاتورة`, 'success', 7000);
+                try { renderProfitAudit(); updateDashboardStats(); } catch (e) {}
+            } catch (e) { console.error('autoFixZeroCost', e); } finally { window._autoCostRunning = false; }
+        }
+        setTimeout(autoFixZeroCost, 120000);
+        setInterval(autoFixZeroCost, 3600000);
+        async function applyCostsCore(set, auto) {
+            const codes = Object.keys(set);
             codes.forEach(code => {
                 const p = products.find(x => x.code === code);
                 if (p) p.cost = set[code];
@@ -15559,11 +15589,8 @@
                     await b.commit();
                 }
             } catch (e) { console.error('cost fix invoices sync', e); showToast('التكاليف اتحفظت، بس تعذر رفع بعض الفواتير: ' + (e.code || e.message), 'error', 8000); }
-            logAction('إصلاح تكلفة أصناف', `${codes.length} صنف اتحطلهم تكلفة — واتعاد حساب ربح ${touched.length} فاتورة كانت بتكلفة صفر`);
-            if (st) st.textContent = '';
-            showToast(`تم ✓ — ${codes.length} صنف، و${touched.length} فاتورة اتعاد حساب ربحها`, 'success', 7000);
-            try { renderProfitAudit(); updateDashboardStats(); } catch (e) {}
-            openZeroCostFix();
+            logAction(auto ? 'تكلفة تلقائية من آخر فاتورة شراء' : 'إصلاح تكلفة أصناف', `${codes.length} صنف اتحطلهم تكلفة${auto ? ' (' + codes.slice(0, 15).map(c => { const p = products.find(x => x.code === c); return (p ? p.name : c) + ' ' + set[c]; }).join('، ') + (codes.length > 15 ? '...' : '') + ')' : ''} — واتعاد حساب ربح ${touched.length} فاتورة كانت بتكلفة صفر`);
+            return { touched: touched.length };
         }
         function renderProfitAudit() {
             const el = document.getElementById('profitAudit');
