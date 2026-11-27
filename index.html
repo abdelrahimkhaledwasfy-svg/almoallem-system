@@ -1972,6 +1972,7 @@
                         <button class="btn btn-info btn-sm" id="custLocBtn" onclick="showCustomerLocations()"><i class="fas fa-map-location-dot"></i> مواقع العملاء</button>
                         <button class="btn btn-success btn-sm" onclick="openRepVisitsExport()"><i class="fas fa-file-excel"></i> تقارير المناديب Excel</button>
                         <button class="btn btn-warning btn-sm" onclick="openAppPasswordResetModal()"><i class="fas fa-key"></i> إعادة ضبط رقم سري (أبليكيشن)</button>
+                        <button class="btn btn-danger btn-sm" onclick="openBlockedCustomers()"><i class="fas fa-ban"></i> العملاء المحظورين <span id="blockedCountBadge"></span></button>
                         <button class="btn btn-info btn-sm" onclick="exportCustomersToExcel()"><i class="fas fa-file-export"></i> تصدير العملاء الحاليين</button>
                         <button class="btn btn-primary btn-sm" onclick="document.getElementById('excelFileInput').click()"><i class="fas fa-file-excel"></i> رفع ملف Excel</button>
                         <button class="btn btn-secondary btn-sm" onclick="downloadCustomerTemplate()"><i class="fas fa-download"></i> تحميل نموذج فارغ</button>
@@ -4768,6 +4769,7 @@
                 localStorage.setItem('customerOrders', JSON.stringify(customerOrders));
                 syncReservedOrdersIntoLocalInventory(customerOrders);
                 try { scheduleAutoMergeOrders(); } catch (e) { console.error('auto merge error:', e); }
+                try { autoRejectBlockedOrders(); } catch (e) { console.error('auto reject blocked:', e); }
                 // قفل التسليم وإضافة العملاء بيستنوا لحد ما بيانات العملاء والمخزون توصل من السحابة
                 if (isCloudReady()) { try { processRepDeliveredOrders(); } catch (e) { console.error('processRepDeliveredOrders error:', e); } }
                 let addedAny = false;
@@ -5550,6 +5552,125 @@
 
             if (overLimitNames.length > 0 && !confirm('⚠️ تنبيه: العملاء التاليين هيتجاوزوا الحد الائتماني بعد الطلب: ' + overLimitNames.join('، ') + '\n\nتكمل؟')) return;
             openDeliveryCashModal(ids);
+        }
+
+        // ==================== حظر العملاء (2026-11-27) ====================
+        // meta/blockList = { <آخر 10 أرقام>: { level: 'order'|'full', reason, name, by, at } } — للسيستم بس (السبب مبيوصلش للعميل)
+        // appMeta/blocked_<آخر 10> = { level } — الأبليكشن بيقراه: 'order' = ممنوع يطلب، 'full' = ممنوع يدخل خالص
+        // وعلى العميل نفسه c.blocked = level — عشان المندوب يشوف إنه محظور (من غير السبب)
+        let blockList = {}, blockListStarted = false;
+        const BLOCK_LBL = { order: 'ممنوع يطلب', full: 'حظر كامل (مايدخلش الأبليكشن)' };
+        function blockL10(v) { return String(v || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '').slice(-10); }
+        function startBlockListListener() {
+            if (blockListStarted || !db || !currentUser) return; blockListStarted = true;
+            db.collection('meta').doc('blockList').onSnapshot(s => {
+                blockList = (s.exists && s.data()) || {}; delete blockList.updatedAt;
+                const b = document.getElementById('blockedCountBadge'); if (b) b.textContent = Object.keys(blockList).length ? '(' + Object.keys(blockList).length + ')' : '';
+                if (document.getElementById('blockedCustModal')) drawBlockedCustomers();
+                try { autoRejectBlockedOrders(); } catch (e) {}
+                try { reconcileBlockedFlags(); } catch (e) {}
+            }, e => { console.error('blockList', e); blockListStarted = false; });
+        }
+        setInterval(() => { try { startBlockListListener(); } catch (e) {} }, 15000);
+        // علامة "محظور" على العميل لازم تفضل مطابقة للقايمة (مثلاً عميل اتسجل بعد ما رقمه اتحظر)
+        function reconcileBlockedFlags() {
+            if (!['admin', 'accountant'].includes(xlRole()) || !customers.length) return;
+            let changed = 0;
+            customers.forEach(c => {
+                const b = blockList[blockL10(c.phone)] || blockList[blockL10(c.code)], want = b ? b.level : '';
+                if ((c.blocked || '') !== want) { if (want) c.blocked = want; else delete c.blocked; changed++; }
+            });
+            if (changed) { localStorage.setItem('customers', JSON.stringify(customers)); try { renderCustomers(); } catch (e) {} }
+        }
+        function custsByL10(l10) { return customers.filter(c => blockL10(c.phone) === l10 || blockL10(c.code) === l10); }
+        async function setCustomerBlock(l10, level, reason, name) {
+            if (!db || l10.length !== 10) return;
+            const by = (currentUser && (currentUser.fullName || currentUser.username)) || '';
+            if (level) {
+                await db.collection('meta').doc('blockList').set({ [l10]: { level, reason: reason || '', name: name || '', by, at: Date.now() }, updatedAt: Date.now() }, { merge: true });
+                await db.collection('appMeta').doc('blocked_' + l10).set({ level, at: Date.now() });
+            } else {
+                await db.collection('meta').doc('blockList').update({ [l10]: firebase.firestore.FieldValue.delete(), updatedAt: Date.now() });
+                await db.collection('appMeta').doc('blocked_' + l10).set({ level: '', at: Date.now() });
+            }
+            const list = custsByL10(l10);
+            list.forEach(c => { if (level) c.blocked = level; else delete c.blocked; });
+            if (list.length) { localStorage.setItem('customers', JSON.stringify(customers)); try { renderCustomers(); } catch (e) {} }
+            logAction(level ? 'حظر عميل' : 'فك حظر عميل', `${name || l10} (${l10})${level ? ' — ' + BLOCK_LBL[level] + (reason ? ' — السبب: ' + reason : '') : ''}`);
+        }
+        function openBlockedCustomers() {
+            if (!['admin', 'accountant', 'sales_supervisor'].includes(xlRole())) { showToast('الحظر للمدير والمحاسب بس', 'error'); return; }
+            startBlockListListener();
+            let m = document.getElementById('blockedCustModal');
+            if (!m) {
+                m = document.createElement('div'); m.id = 'blockedCustModal'; m.className = 'modal-overlay active';
+                m.style.cssText = 'position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px;';
+                m.innerHTML = `<div style="background:var(--card-bg,#fff);border-radius:14px;max-width:860px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25);">
+                    <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border,#eee);"><h3 style="margin:0;color:var(--danger);"><i class="fas fa-ban"></i> العملاء المحظورين</h3><button class="btn btn-secondary btn-sm" onclick="document.getElementById('blockedCustModal').remove()">إغلاق</button></div>
+                    <div style="padding:16px 18px;">
+                      <div style="background:rgba(231,76,60,.06);border-radius:10px;padding:12px;margin-bottom:14px;">
+                        <div style="font-weight:700;margin-bottom:8px;">حظر عميل أو رقم</div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                          <input id="blkWho" class="form-control" style="flex:1;min-width:220px;" placeholder="رقم الموبايل أو اسم العميل أو كوده" oninput="blkSearch()">
+                          <select id="blkLevel" class="form-control" style="width:auto;"><option value="order">ممنوع يطلب (يتفرج بس)</option><option value="full">حظر كامل (مايدخلش الأبليكشن)</option></select>
+                          <input id="blkReason" class="form-control" style="flex:1;min-width:200px;" placeholder="السبب (للسيستم بس — العميل مش هيشوفه)">
+                          <button class="btn btn-danger" onclick="blkDo()"><i class="fas fa-ban"></i> حظر</button>
+                        </div>
+                        <div id="blkMatches" style="font-size:12.5px;margin-top:6px;"></div>
+                        <div style="font-size:12px;color:var(--text-light);margin-top:6px;">العميل المحظور هيشوف: "حسابك موقوف حاليًا، برجاء التواصل مع الشركة". بياناته وحسابه ومديونيته مش بيتمسحوا.</div>
+                      </div>
+                      <div id="blkList"></div>
+                    </div></div>`;
+                document.body.appendChild(m);
+                m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+            }
+            drawBlockedCustomers();
+        }
+        let blkPicked = null;
+        function blkSearch() {
+            const q = (document.getElementById('blkWho').value || '').trim(), box = document.getElementById('blkMatches'); blkPicked = null;
+            if (q.length < 2) { box.innerHTML = ''; return; }
+            const l = blockL10(q);
+            const hits = customers.filter(c => (l.length >= 4 && (blockL10(c.phone).includes(l) || blockL10(c.code).includes(l))) || (c.name || '').includes(q) || (c.shopName || '').includes(q) || String(c.code) === q).slice(0, 6);
+            box.innerHTML = hits.length ? 'اختار: ' + hits.map((c, i) => `<a href="javascript:void(0)" onclick="blkPick(${customers.indexOf(c)})" style="margin-inline-end:10px;">${escapeHtml(c.shopName || c.name)} (${escapeHtml(c.phone || c.code)})</a>`).join('') : (l.length === 10 ? '<span style="color:var(--text-light);">رقم مش متسجل كعميل — هيتحظر الرقم نفسه (مش هيقدر يعمل حساب)</span>' : '');
+        }
+        function blkPick(i) { const c = customers[i]; if (!c) return; blkPicked = c; document.getElementById('blkWho').value = (c.shopName || c.name) + ' — ' + (c.phone || c.code); document.getElementById('blkMatches').innerHTML = ''; }
+        async function blkDo() {
+            const who = (document.getElementById('blkWho').value || '').trim(), level = document.getElementById('blkLevel').value, reason = (document.getElementById('blkReason').value || '').trim();
+            const c = blkPicked; const l10 = c ? (blockL10(c.phone).length === 10 ? blockL10(c.phone) : blockL10(c.code)) : blockL10(who);
+            if (l10.length !== 10) { showToast('اختار العميل من القايمة أو اكتب رقم موبايل صحيح', 'error'); return; }
+            const name = c ? (c.shopName || c.name) : ((custsByL10(l10)[0] || {}).shopName || (custsByL10(l10)[0] || {}).name || '');
+            if (!confirm(`حظر ${name || '0' + l10} — ${BLOCK_LBL[level]}؟`)) return;
+            try { await setCustomerBlock(l10, level, reason, name); showToast('اتحظر ✓', 'success'); document.getElementById('blkWho').value = ''; document.getElementById('blkReason').value = ''; blkPicked = null; }
+            catch (e) { console.error(e); showToast('تعذر الحظر: ' + (e.code || e.message), 'error'); }
+        }
+        async function blkUndo(l10) {
+            const b = blockList[l10] || {}; if (!confirm(`فك الحظر عن ${b.name || '0' + l10}؟`)) return;
+            try { await setCustomerBlock(l10, '', '', b.name); showToast('اتفك الحظر ✓', 'success'); } catch (e) { console.error(e); showToast('تعذر: ' + (e.code || e.message), 'error'); }
+        }
+        async function blkChange(l10, level) { const b = blockList[l10] || {}; try { await setCustomerBlock(l10, level, b.reason, b.name); showToast('اتغير ✓', 'success'); } catch (e) { showToast('تعذر: ' + (e.code || e.message), 'error'); } }
+        function drawBlockedCustomers() {
+            const box = document.getElementById('blkList'); if (!box) return;
+            const keys = Object.keys(blockList).filter(k => /^\d{10}$/.test(k)).sort((a, b) => (blockList[b].at || 0) - (blockList[a].at || 0));
+            box.innerHTML = !keys.length ? '<p style="text-align:center;color:var(--text-light);padding:14px;">مفيش عملاء محظورين</p>' :
+                `<div class="table-container"><table><thead><tr><th>العميل</th><th>الرقم</th><th>نوع الحظر</th><th>السبب</th><th>مين وإمتى</th><th></th></tr></thead><tbody>` +
+                keys.map(k => { const b = blockList[k]; return `<tr><td><b>${escapeHtml(b.name || '-')}</b></td><td>0${k}</td>
+                    <td><select class="form-control" style="width:auto;font-size:12.5px;" onchange="blkChange('${k}', this.value)"><option value="order" ${b.level === 'order' ? 'selected' : ''}>ممنوع يطلب</option><option value="full" ${b.level === 'full' ? 'selected' : ''}>حظر كامل</option></select></td>
+                    <td style="font-size:12.5px;">${escapeHtml(b.reason || '-')}</td><td style="font-size:12px;color:var(--text-light);">${escapeHtml(b.by || '')}<br>${b.at ? new Date(b.at).toLocaleString('ar-EG-u-nu-latn') : ''}</td>
+                    <td><button class="btn btn-success btn-sm" onclick="blkUndo('${k}')"><i class="fas fa-unlock"></i> فك الحظر</button></td></tr>`; }).join('') + `</tbody></table></div>`;
+        }
+        // أمان زيادة: أي طلب "جديد" وصل من رقم محظور (نسخة أبليكشن قديمة مثلاً) بيترفض لوحده — من جهاز المدير/المحاسب بس
+        const _autoRejected = {};
+        function autoRejectBlockedOrders() {
+            if (!db || !currentUser || !['admin', 'accountant'].includes(xlRole()) || !Object.keys(blockList).length) return;
+            customerOrders.forEach(o => {
+                if (o.status !== 'pending' || _autoRejected[o.id]) return;
+                const l = blockL10(o.phone) || blockL10(o.customerCode), b = blockList[l];
+                if (!b || (o.createdAt || 0) < (b.at || 0)) return;
+                _autoRejected[o.id] = 1;
+                db.collection('customerOrders').doc(o.id).update({ status: 'rejected', rejectedAt: Date.now(), rejectedBy: DEVICE_ID, rejectionReason: 'برجاء التواصل مع الشركة' })
+                    .then(() => logAction('رفض تلقائي — عميل محظور', `${b.name || l} — طلب ${o.id}`)).catch(e => { console.error(e); delete _autoRejected[o.id]; });
+            });
         }
 
         function rejectOrder(orderId) {
@@ -11717,7 +11838,7 @@
                 if (balance > 0) { balanceClass = 'debtor'; balanceText = balance.toFixed(2) + ' ج.م (مدين)'; }
                 else if (balance < 0) { balanceClass = 'creditor'; balanceText = Math.abs(balance).toFixed(2) + ' ج.م (دائن)'; }
                 else balanceText = '0.00 ج.م';
-                return `<tr><td><span class="badge badge-warning">${c.code}</span></td><td><strong>${c.name}</strong></td><td>${c.phone || '-'}</td><td>${c.address || '-'}</td>
+                return `<tr><td><span class="badge badge-warning">${c.code}</span></td><td><strong>${c.name}</strong>${c.blocked ? ` <span class="badge badge-danger" title="${c.blocked === 'full' ? 'حظر كامل' : 'ممنوع يطلب'}">🚫 محظور</span>` : ''}</td><td>${c.phone || '-'}</td><td>${c.address || '-'}</td>
                 <td class="cust-debt-col"><span class="customer-balance ${balanceClass}">${balanceText}</span></td>
                 <td class="cust-debt-col">${c.creditLimit != null ? c.creditLimit.toFixed(2) + ' ج.م' : '-'}</td>
                 <td><button class="btn btn-primary btn-icon btn-sm" onclick='openCustomerModal(${JSON.stringify(c).replace(/'/g, "&#39;")})'><i class="fas fa-edit"></i></button>
