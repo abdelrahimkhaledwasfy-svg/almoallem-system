@@ -4602,7 +4602,13 @@
                 }
                 knownAppRegPhones = phones;
                 renderNewAppCustomersWidgets();
-            }, function(err) { console.error('appCustomers listener error:', err); });
+            }, function(err) {
+                // (2026-11-28) غالبًا بيحصل لو الاتصال بدأ قبل ما تسجيل الدخول يكمل — بنعيد المحاولة بهدوء (3 مرات)
+                appCustomersListenerStarted = false;
+                window._acRetry = (window._acRetry || 0) + 1;
+                if (window._acRetry <= 3) { console.warn('appCustomers listener retry', window._acRetry, err && err.code); setTimeout(startAppCustomersListener, 20000 * window._acRetry); }
+                else console.error('appCustomers listener error:', err);
+            });
         }
 
         function nacHasOrdered(phone) {
@@ -17891,6 +17897,7 @@
         }
 
         function initProfitChart() {
+            try { const old = Chart.getChart('profitChart'); if (old) old.destroy(); } catch (e) {}   // (2026-11-28) لو اتعمل قبل كده
             const ctx = document.getElementById('profitChart').getContext('2d');
             profitChartInstance = new Chart(ctx, {
                 type: 'line',
@@ -19004,6 +19011,7 @@
         }
 
         function initSalesChart() {
+            try { const old = Chart.getChart('salesChart'); if (old) old.destroy(); } catch (e) {}   // (2026-11-28) لو اتعمل قبل كده
             const ctx = document.getElementById('salesChart').getContext('2d');
             salesChartInstance = new Chart(ctx, {
                 type: 'bar',
