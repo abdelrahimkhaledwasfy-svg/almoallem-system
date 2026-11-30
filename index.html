@@ -248,6 +248,7 @@
         body.sv-tv .main-content { margin-right:0 !important; padding:18px !important; }
         @media (max-width: 900px) { .sv-hero, .sv-g2 { grid-template-columns:1fr; } .sv-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .sv-stages { grid-template-columns:repeat(3,minmax(0,1fr)); } .sv-hero-num { font-size:40px; } }
         /* الصلاحيات جوه الشاشات */
+        body:not(.can-add-prod) .prod-add-btn { display: none !important; }
         body.not-admin .admin-only, body.no-profit .profit-only { display: none !important; }
         body.no-profit table.hide-col-7 th:nth-child(7), body.no-profit table.hide-col-7 td:nth-child(7),
         body.no-profit table.hide-col-4 th:nth-child(4), body.no-profit table.hide-col-4 td:nth-child(4) { display: none; }
@@ -1942,7 +1943,7 @@
                 <div class="card-header" style="flex-wrap:wrap;gap:10px;">
                     <div class="card-title"><i class="fas fa-boxes"></i> قاعدة بيانات الأصناف</div>
                     <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                        <button class="btn btn-success btn-sm admin-only" onclick="openProductModal()"><i class="fas fa-plus"></i> إضافة صنف</button>
+                        <button class="btn btn-success btn-sm prod-add-btn" onclick="openProductModal()"><i class="fas fa-plus"></i> إضافة صنف</button>
                         <button class="btn btn-info btn-sm" onclick="exportProductsToExcel()"><i class="fas fa-file-export"></i> تصدير الأصناف الحالية</button>
                         <button class="btn btn-secondary btn-sm admin-only" onclick="standardizeAllProductImages()"><i class="fas fa-images"></i> توحيد صور الأصناف</button><span id="imgStdStatus" style="font-size:12.5px;color:var(--text-light);align-self:center;"></span>
                         <button class="btn btn-primary btn-sm admin-only" onclick="document.getElementById('productExcelFileInput').click()"><i class="fas fa-file-excel"></i> رفع ملف Excel</button>
@@ -2414,7 +2415,7 @@
                 </div>
                 <div class="form-group"><label class="form-label">سعر البيع</label><input type="number" class="form-control" id="productPrice" placeholder="0.00"></div>
                 <div class="form-group"><label class="form-label">سعر التكلفة (اختياري)</label><input type="number" class="form-control" id="productCost" placeholder="0.00"></div>
-                <div class="form-group"><label class="form-label">المخزون الافتتاحي</label><input type="number" class="form-control" id="productInitialStock" placeholder="0" value="0"></div>
+                <div class="form-group" id="productInitialStockGrp"><label class="form-label">المخزون الافتتاحي</label><input type="number" class="form-control" id="productInitialStock" placeholder="0" value="0"></div>
                 <div class="form-group"><label class="form-label">الحد الأدنى للمخزون</label><input type="number" class="form-control" id="productMinStock" placeholder="0" value="0"></div>
                 <div class="form-group"><label class="form-label">الحد الأقصى اليومي للعميل بالكرتونة (أبليكشن العملاء)</label><input type="number" class="form-control" id="productMaxOrderQty" placeholder="اتركه فارغاً لعدم وضع حد" min="0"><div style="font-size:11px;color:#888;margin-top:3px;">مجموع اللي العميل يطلبه من الصنف في يوم البيع (9 الصبح → 9 الصبح)، سواء طلب بنفسه أو عن طريق المندوب</div></div>
                 <div class="form-group"><label class="form-label"><input type="checkbox" id="productShowInApp" checked> إظهار هذا الصنف في أبليكشن العملاء</label></div>
@@ -6462,6 +6463,7 @@
             const isAdminRole = String(currentUser.role).toLowerCase() === 'admin';
             document.body.classList.toggle('not-admin', !isAdminRole);
             document.body.classList.toggle('no-profit', !isAdminRole);
+            document.body.classList.toggle('can-add-prod', canAddProduct());
             document.querySelectorAll('.nav-item[data-section]').forEach(li => {
                 const section = li.getAttribute('data-section');
                 li.style.display = canAccessSection(section) ? '' : 'none';
@@ -7994,8 +7996,12 @@
                 : `<option value="">هذه الشركة غير مربوطة بقسم بعد (من "إدارة الأبليكشن")</option>`;
         }
 
+        // (2026-11-30) المحاسب يقدر يضيف ويكوّد أصناف جديدة بنفسه؛ تعديل الأصناف الموجودة وأسعارها للمدير بس
+        function canAddProduct() { const r = String((currentUser && currentUser.role) || '').toLowerCase(); return r === 'admin' || r === 'accountant'; }
         function openProductModal(product = null) {
-            if (!currentUser || String(currentUser.role || '').toLowerCase() !== 'admin') { showToast('تعديل الأصناف والأسعار للمدير بس', 'error'); return; }
+            const _isAdm = !!currentUser && String(currentUser.role || '').toLowerCase() === 'admin';
+            if (!currentUser || (product ? !_isAdm : !canAddProduct())) { showToast(product ? 'تعديل الأصناف والأسعار للمدير بس' : 'إضافة الأصناف للمدير والمحاسب بس', 'error'); return; }
+            try { const _g = document.getElementById('productInitialStockGrp'); if (_g) _g.style.display = _isAdm ? '' : 'none'; } catch (e) {}
             editingProduct = product;
             document.getElementById('productCode').value = product ? product.code : makeAutoCoder(products.map(p => p.code), 'P')();
             lockCodeField('productCode', !!product);
@@ -10399,14 +10405,16 @@
         }
 
         function completeSaveProduct(imageUrl) {
-            if (!currentUser || String(currentUser.role || '').toLowerCase() !== 'admin') { showToast('تعديل الأصناف والأسعار للمدير بس', 'error'); return; }
+            const _isAdmSave = !!currentUser && String(currentUser.role || '').toLowerCase() === 'admin';
+            if (!currentUser || (editingProduct ? !_isAdmSave : !canAddProduct())) { showToast(editingProduct ? 'تعديل الأصناف والأسعار للمدير بس' : 'إضافة الأصناف للمدير والمحاسب بس', 'error'); return; }
             const code = editingProduct ? editingProduct.code : document.getElementById('productCode').value.trim();
             const name = document.getElementById('productName').value.trim();
             const unit = document.getElementById('productUnit').value.trim();
             const category = document.getElementById('productCategory').value;
             const price = parseFloat(document.getElementById('productPrice').value);
             const cost = parseFloat(document.getElementById('productCost').value) || 0;
-            const initialStock = parseFloat(document.getElementById('productInitialStock').value) || 0;
+            // غير المدير: الرصيد ييجي من فاتورة شراء أو جرد معتمد، مش من شاشة الصنف
+            const initialStock = _isAdmSave ? (parseFloat(document.getElementById('productInitialStock').value) || 0) : 0;
             const minStock = parseFloat(document.getElementById('productMinStock').value) || 0;
             const maxOrderQtyRaw = document.getElementById('productMaxOrderQty').value;
             const maxOrderQty = maxOrderQtyRaw === '' ? null : parseFloat(maxOrderQtyRaw);
