@@ -12,4 +12,4 @@ jobs:
         run: |
           cd server/functions && npm install --no-audit --no-fund >/dev/null 2>&1; cd ../..
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"; export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          node server/tools/diag.js; rm -f "$RUNNER_TEMP/sa.json"
+          node server/tools/diag.js; bash server/tools/diag.sh || true; rm -f "$RUNNER_TEMP/sa.json"
