@@ -8,7 +8,7 @@
 // 3) dailyBackup الساعة 3 الفجر: نسخة كاملة من كل الجداول في backups/<اليوم>
 // كل حاجة هنا بتقرا وبتكتب في نفس الأماكن اللي السيستم بيستخدمها؛ مفيش أي مسح لبيانات.
 process.env.TZ = 'Africa/Cairo';
-const SERVER_VERSION = '2026-11-20-3';   // بيتغير مع كل رفع عشان Firebase يعيد إنشاء المواعيد
+const SERVER_VERSION = '2026-11-30-1';   // بيتغير مع كل رفع عشان Firebase يعيد إنشاء المواعيد
 
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { setGlobalOptions } = require('firebase-functions/v2');
@@ -338,6 +338,174 @@ exports.repDigest = onSchedule({ schedule: '30 9 * * *', timeZone: 'Africa/Cairo
     await status('lastRepDigest', { at: Date.now(), sent });
 });
 
+// ================================================================ إشعارات ذكية (2026-11-30)
+// بتشتغل من السيرفر على طول (مش مستنية السيستم يتقفل) — كل واحدة بتقرا حاجة صغيرة ومحددة عشان التكلفة تفضل قليلة.
+//  cycle     : "ميعاد طلبيتك" — قبل الساعة اللي العميل متعود يطلب فيها، في اليوم اللي المفروض يطلب فيه (من ملف بيتحسب كل ليلة)
+//  priceDrop : سعر صنف العميل بيشتريه نزل
+//  restock   : صنف العميل داس "نبهني لما يرجع" عليه رجع المخزن
+//  repHot    : (للمندوب) عميله فاتح الأبليكشن وسلته فيها حاجة ولسه ما طلبش
+//  repNewCust: (للمندوب) عميل جديد عمل حساب في منطقته
+const SMART_DEF = { cycle: true, priceDrop: true, restock: true, repHot: true, repNewCust: true };   // شغالين لحد ما المدير يقفلهم
+Object.assign(PROMO_TPL, {
+    cycle: { title: 'ميعاد طلبيتك 🛒', body: 'يا {الاسم}، ده ميعاد طلبيتك المعتاد. اطلب زي آخر مرة بضغطة من الأبليكشن 📲' },
+    priceDrop: { title: '📉 نزل سعر {الصنف}', body: 'يا {الاسم}، {الصنف} اللي بتطلبه سعره نزل: {السعر} ج بدل {القديم} ج.' },
+    restock: { title: 'رجع تاني ✅ {الصنف}', body: 'يا {الاسم}، {الصنف} اللي طلبت نبهك عليه رجع متوفر. الحق اطلبه قبل ما يخلص!' }
+});
+const nbKey = s => String(s == null ? '' : s).toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/\s+/g, ' ').trim();
+const median = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; };
+const prodImage = p => (p && (p.imageUrl || p.image)) || '';
+
+// ملف كل عميل (بيتحسب كل ليلة): كل كام يوم بيطلب، بيطلب الساعة كام، آخر طلب، وأكتر أصناف بيشتريها
+function buildProfiles(D) {
+    const saleTime = makeSaleTime(D.orders), since = Date.now() - 150 * 86400000, byCust = {};
+    const byOrder = {}; D.orders.forEach(o => { byOrder[o.id] = o; });
+    D.invoices.forEach(i => {
+        if (i.type !== 'sale' || !i.customerCode) return;
+        const t = saleTime(i); if (!t || t < since) return;
+        (byCust[i.customerCode] = byCust[i.customerCode] || []).push({ t, items: (i.items || []).map(x => x.productCode) });
+    });
+    const custByCode = {}; D.customers.forEach(c => { custByCode[c.code] = c; });
+    const out = {};
+    Object.keys(byCust).forEach(code => {
+        const c = custByCode[code]; const l = last10((c && c.phone) || code); if (l.length !== 10) return;
+        const evs = byCust[code].sort((a, b) => a.t - b.t);
+        const days = []; evs.forEach(e => { const d = Math.floor((e.t + 2 * H) / 86400000); if (!days.length || days[days.length - 1] !== d) days.push(d); });
+        const gaps = []; for (let i = 1; i < days.length; i++) gaps.push(days[i] - days[i - 1]);
+        const every = gaps.length >= 3 ? median(gaps) : 0;
+        const hour = median(evs.map(e => new Date(e.t).getHours()));
+        const cnt = {}; evs.filter(e => e.t > Date.now() - 60 * 86400000).forEach(e => new Set(e.items).forEach(pc => { cnt[pc] = (cnt[pc] || 0) + 1; }));
+        const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 12);
+        out[l] = { e: every >= 2 && every <= 30 ? every : 0, h: hour, l: Math.floor(evs[evs.length - 1].t / 1000), top, n: (c && (c.shopName || c.name)) || '', r: (c && c.salesmanCode) || '' };
+    });
+    return out;
+}
+exports.buildCustomerProfiles = onSchedule({ schedule: '30 3 * * *', timeZone: 'Africa/Cairo', timeoutSeconds: 300 }, async () => {
+    const D = await loadData();
+    const prof = buildProfiles(D);
+    await db.collection('meta').doc('custProfiles').set({ updatedAt: Date.now(), c: prof });
+    await status('lastProfiles', { at: Date.now(), customers: Object.keys(prof).length });
+});
+
+async function smartNotifTick() {
+    const ns = await cached('notifSettings', 10 * 60000, () => db.collection('meta').doc('notifSettings').get().then(s => (s.exists && s.data()) || {}));
+    const cfg = Object.assign({}, SMART_DEF, ns.autoNotif || {});
+    const tpl = k => { const t = (ns.promoTpl || {})[k] || {}; return { title: t.title || PROMO_TPL[k].title, body: t.body || PROMO_TPL[k].body }; };
+    const now = new Date(), h = now.getHours() + now.getMinutes() / 60, today = isoLocal(new Date(Date.now() - 4 * H));
+    const res = {};
+    const [customers, main, products] = await Promise.all([
+        cached('customers', H, () => loadAll('customerRecords')),
+        cached('main', 30 * 60000, () => db.collection('storeData').doc('main').get().then(s => (s.exists && s.data()) || {})),
+        cached('products', H, () => loadAll('productRecords'))
+    ]);
+    const custByL = {}; customers.forEach(c => { const l = last10(c.phone); if (l.length === 10) custByL[l] = c; const k = last10(c.code); if (k.length === 10 && !custByL[k]) custByL[k] = c; });
+    const prodBy = {}; products.forEach(p => { prodBy[p.code] = p; });
+    const repActive = code => { const s = (main.salesmen || []).find(x => x.code === code); return s && (!s.status || s.status === 'نشط') && s.repType !== 'delivery' ? s : null; };
+    const nameOf = c => (c && (c.shopName || c.name)) || 'عميلنا';
+    // طلبات النهارده (صغيرة) — اللي طلب النهارده مياخدش تسويق ولا المندوب يتنبه عليه
+    const todayOrders = await db.collection('customerOrders').where('createdAt', '>=', salesDayStart().getTime() - 3 * H).get().then(s => s.docs.map(d => d.data()));
+    const orderedToday = new Set(todayOrders.filter(o => !['rejected', 'cancelled'].includes(o.status)).map(o => last10(o.phone || o.customerCode)));
+    const jobs = [];   // { key, mkt?, phone|rep, title, body, extra }
+
+    // (6) repHot — سلال اتحدثت آخر 20 دقيقة
+    if (cfg.repHot && h >= 9 && h < 23.5) {
+        const carts = await db.collection('customerCarts').where('updatedAt', '>=', Date.now() - 20 * 60000).get().then(s => s.docs.map(d => ({ id: d.id, ...d.data() })));
+        carts.forEach(ct => {
+            if (ct.id.indexOf('seen_') === 0) return;
+            const l = last10(ct.id), c = custByL[l]; if (!c || !c.salesmanCode || orderedToday.has(l) || c.blocked) return;
+            const rp = repActive(c.salesmanCode); if (!rp) return;
+            let val = 0, n = 0; Object.keys(ct.cart || {}).forEach(pc => { const e = ct.cart[pc] || {}, p = prodBy[pc]; if (!p) return; const q = Number(e.qty) || 0; if (!q) return; n++; val += q * (Number(e.unit === 'secondary' && p.secondaryUnit ? p.secondaryUnit.price : p.price) || 0); });
+            if (!n || val < 200) return;
+            jobs.push({ key: 'hot_' + today + '_' + l, rep: rp.code, title: '👀 ' + nameOf(c) + ' فاتح الأبليكشن دلوقتي', body: `سلته فيها ${n} صنف بحوالي ${Math.round(val).toLocaleString('en-US')} ج ولسه ما طلبش — كلّمه دلوقتي وهو بيتفرج 📞`, extra: { kind: 'repHot' } });
+        });
+    }
+    // (7) repNewCust — حسابات اتعملت آخر 40 دقيقة
+    if (cfg.repNewCust) {
+        const zones = await cached('salesZones', H, () => db.collection('meta').doc('salesZones').get().then(s => (s.exists && s.data().zones) || []));
+        const regs = await db.collection('appCustomers').where('createdAt', '>=', Date.now() - 40 * 60000).get().then(s => s.docs.map(d => ({ id: d.id, ...d.data() })));
+        regs.forEach(a => {
+            if (a.createdByRep) return;
+            const l = last10(a.phone || a.id), pr = a.profile || {}, c = custByL[l];
+            let rep = c && c.salesmanCode && repActive(c.salesmanCode) ? c.salesmanCode : '';
+            if (!rep && pr.neighborhood) {
+                const z = zones.find(z => (z.neighborhoods || []).some(n => nbKey(n) === nbKey(pr.neighborhood)));
+                const rs = z ? (z.repCodes || []).filter(repActive) : []; if (rs.length === 1) rep = rs[0];
+            }
+            if (!rep) return;
+            jobs.push({ key: 'newc_' + l, rep, title: '🆕 عميل جديد في منطقتك', body: `${pr.shopName || pr.customerName || 'عميل جديد'}${pr.neighborhood ? ' — ' + pr.neighborhood : ''}${pr.addressDetail ? ' (' + pr.addressDetail + ')' : ''} عمل حساب على الأبليكشن. عدّي عليه وعرّفه بنفسك 👋`, extra: { kind: 'repNewCust' } });
+        });
+    }
+    // ملفات العملاء (بتتحسب كل ليلة) — للتذكير بالميعاد ونزول السعر
+    const prof = (cfg.cycle || cfg.priceDrop) ? await cached('custProfiles', H, () => db.collection('meta').doc('custProfiles').get().then(s => (s.exists && s.data().c) || {})) : {};
+    // (2) cycle — قبل ساعة العميل المعتادة بنص ساعة لساعة، في اليوم اللي المفروض يطلب فيه
+    if (cfg.cycle && h >= 9 && h < 23.5) {
+        Object.keys(prof).forEach(l => {
+            const p = prof[l]; if (!p.e || orderedToday.has(l)) return;
+            const c = custByL[l]; if (!c || c.blocked) return;
+            const daysSince = (Date.now() - p.l * 1000) / 86400000;
+            if (daysSince < p.e - 0.6 || daysSince > p.e * 2.5) return;   // لسه بدري، أو بقاله كتير ("وحشتنا" هتتكلم)
+            const lead = p.h - h; if (lead < 0.25 || lead > 1.1) return;   // قبل ميعاده بـ 15 دقيقة لساعة
+            jobs.push({ key: 'cyc_' + l + '_' + p.l, mkt: 'day_' + today + '_' + l, phone: c.phone, kind: 'cycle', vars: { 'الاسم': nameOf(c) }, extra: { kind: 'promo' } });
+        });
+    }
+    // (3) priceDrop — مقارنة بآخر أسعار متسجلة
+    if (cfg.priceDrop) {
+        const snapRef = db.collection('meta').doc('priceSnap');
+        const snap = await snapRef.get().then(s => (s.exists && s.data().p) || null);
+        const cur = {}; products.forEach(p => { if (p.code && Number(p.price) > 0) cur[p.code] = Number(p.price); });
+        if (snap) {
+            const drops = Object.keys(cur).filter(c => snap[c] && cur[c] <= snap[c] * 0.98 && (prodBy[c] || {}).showInApp !== false);
+            if (drops.length && h >= 10 && h < 22.5) {
+                const inv = await Promise.all(drops.map(c => db.collection('inventoryRecords').doc(c).get().then(s => (s.exists && Number(s.data().qty)) || 0)));
+                drops.forEach((pc, i) => {
+                    if (inv[i] <= 0) return; const p = prodBy[pc];
+                    Object.keys(prof).forEach(l => {
+                        if (!(prof[l].top || []).includes(pc) || orderedToday.has(l)) return; const c = custByL[l]; if (!c || c.blocked) return;
+                        jobs.push({ key: 'drop_' + pc + '_' + cur[pc] + '_' + l, mkt: 'day_' + today + '_' + l, phone: c.phone, kind: 'priceDrop', vars: { 'الاسم': nameOf(c), 'الصنف': p.name, 'السعر': cur[pc], 'القديم': snap[pc] }, extra: { kind: 'promo', productCode: pc, image: prodImage(p) } });
+                    });
+                });
+            }
+            // بنحدّث اللقطة بعد ما الإشعارات اتجهزت (لو نزل خارج المواعيد، مش هيتبعت — ده مقصود عشان منبعتش بالليل)
+            if (Object.keys(cur).some(c => cur[c] !== snap[c])) await snapRef.set({ p: cur, at: Date.now() });
+        } else await snapRef.set({ p: cur, at: Date.now() });
+    }
+    // (4) restock — "نبهني لما يرجع"
+    if (cfg.restock && h >= 9 && h < 23) {
+        const reqs = await db.collection('customerCarts').where('restockAt', '>=', Date.now() - 30 * 86400000).get().then(s => s.docs.map(d => ({ id: d.id, ref: d.ref, ...d.data() })));
+        const codes = [...new Set(reqs.flatMap(r => Object.keys(r.restock || {})))];
+        const qty = {}; await Promise.all(codes.map(c => db.collection('inventoryRecords').doc(c).get().then(s => { qty[c] = (s.exists && Number(s.data().qty)) || 0; })));
+        for (const r of reqs) {
+            const back = Object.keys(r.restock || {}).filter(c => qty[c] > 0 && prodBy[c] && prodBy[c].showInApp !== false);
+            if (!back.length) continue;
+            const l = last10(r.phone || r.id.replace(/^seen_/, '')), c = custByL[l];
+            back.forEach(pc => jobs.push({ key: 'rest_' + pc + '_' + l + '_' + r.restock[pc], phone: r.phone || ('0' + l), kind: 'restock', vars: { 'الاسم': nameOf(c) !== 'عميلنا' ? nameOf(c) : (r.name || 'عميلنا'), 'الصنف': prodBy[pc].name }, extra: { kind: 'promo', productCode: pc, image: prodImage(prodBy[pc]) }, clear: { ref: r.ref, pc } }));
+        }
+    }
+    if (!jobs.length) return res;
+    // نفس قفل الإشعارات التلقائية: كل مفتاح مرة واحدة، والتسويقي مرة في اليوم لكل عميل (مشترك مع العرض/المندوب/وحشتنا)
+    const curLog = await db.collection('meta').doc('autoNotif_' + autoMonthKey()).get().then(s => (s.exists && s.data()) || {});
+    const seenMkt = new Set(), list = [];
+    jobs.forEach(j => { if (curLog[j.key]) { if (j.clear) list.push(Object.assign({}, j, { onlyClear: true })); return; } if (j.mkt) { if (curLog[j.mkt] || seenMkt.has(j.mkt)) return; seenMkt.add(j.mkt); } list.push(j); });
+    const batch = list.filter(j => !j.onlyClear).slice(0, 80);
+    const keys = []; batch.forEach(j => { keys.push(j.key); if (j.mkt) keys.push(j.mkt); });
+    const got = new Set(await autoClaim(keys));
+    for (const j of batch) {
+        if (!got.has(j.key) || (j.mkt && !got.has(j.mkt))) continue;
+        try {
+            if (j.rep) { await notifyRep(j.rep, j.title, j.body, j.extra); res[j.extra.kind] = (res[j.extra.kind] || 0) + 1; }
+            else { const t = tpl(j.kind); const n = await notifyCustomerPhone(j.phone, fill(t.title, j.vars), fill(t.body, j.vars), Object.assign({ auto: j.kind }, j.extra || {})); res[j.kind] = (res[j.kind] || 0) + 1; res[j.kind + '_reached'] = (res[j.kind + '_reached'] || 0) + n; }
+        } catch (e) { console.error('smart notif', j.key, e); }
+    }
+    // الطلبات اللي اتبعتت (أو اتبعتت قبل كده) بتتشال من "نبهني"
+    for (const j of list.filter(j => j.clear)) { try { await j.clear.ref.update({ ['restock.' + j.clear.pc]: FV.delete() }); } catch (e) {} }
+    const sent = Object.keys(res).filter(k => !/_reached$/.test(k));
+    if (sent.length) await logAction('إشعارات ذكية', '(من السيرفر) ' + sent.map(k => ({ cycle: 'ميعاد الطلبية', priceDrop: 'نزول سعر', restock: 'رجع تاني', repHot: 'للمندوب: عميل فاتح', repNewCust: 'للمندوب: عميل جديد' })[k] + ' ' + res[k]).join('، '));
+    return res;
+}
+exports.smartNotif = onSchedule({ schedule: 'every 10 minutes', timeZone: 'Africa/Cairo' }, async () => {
+    try { const r = await smartNotifTick(); await status('lastSmartNotif', { at: Date.now(), ...r }); }
+    catch (e) { console.error('smartNotif', e); await status('lastErrors', { at: Date.now(), errs: ['smartNotif: ' + (e.message || e)] }); }
+});
+
 // ---------------------------------------------------------------- نسخة احتياطية كاملة (3 الفجر)
 const BACKUP_KEEP = 14, BACKUP_CHUNK = 300000;
 const TOP_KEYS = { invoiceRecords: 'invoices', purchaseInvoiceRecords: 'purchaseInvoices', productRecords: 'products', customerRecords: 'customers', supplierRecords: 'suppliers',
@@ -376,4 +544,4 @@ exports.dailyBackup = onSchedule({ schedule: '0 3 * * *', timeZone: 'Africa/Cair
 });
 
 // للاختبارات بس (مش بيترفع كـ function)
-if (process.env.ALMOALLEM_TEST) module.exports.__test = { computeRepProgress, makeSaleTime, custStats, salesDayStart, autoNotifTick, runBackup, publishRepProgress, cache, db };
+if (process.env.ALMOALLEM_TEST) module.exports.__test = { buildProfiles, smartNotifTick, computeRepProgress, makeSaleTime, custStats, salesDayStart, autoNotifTick, runBackup, publishRepProgress, cache, db };

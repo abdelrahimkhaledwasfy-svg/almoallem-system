@@ -9774,11 +9774,19 @@
             winback: { title: 'وحشتنا يا {الاسم} 💛', body: 'بقالنا {الأيام} يوم ما شفناش طلبك. عندنا عروض جديدة مستنياك — افتح الأبليكشن وشوف!' }
         });
         const AUTO_NOTIF_DEF = { forgot: 'نسيت حاجة؟ (بعد الطلب بساعة)', offerFav: 'عرض على صنف بيشتريه', repday: 'مندوبك عندك النهارده (الساعة 10 الصبح)', winback: 'وحشتنا (ما طلبش من 21 يوم)' };
-        function autoNotifCfg() { return Object.assign({ forgot: false, offerFav: false, repday: false, winback: false }, ((notifSettingsRaw || {}).autoNotif) || {}); }
+        // (2026-11-30) إشعارات ذكية جديدة — بيبعتها السيرفر (شغالة لحد ما المدير يقفلها)
+        Object.assign(AUTO_NOTIF_DEF, { cycle: 'ميعاد طلبيته المعتاد (قبل ساعته بشوية)', priceDrop: 'نزل سعر صنف بيشتريه (بصورة الصنف)', restock: 'رجع تاني — للي داس "نبهني لما يرجع"', repHot: 'للمندوب: عميلك فاتح الأبليكشن وسلته فيها حاجة', repNewCust: 'للمندوب: عميل جديد عمل حساب في منطقتك' });
+        Object.assign(PROMO_TPL, {
+            cycle: { title: 'ميعاد طلبيتك 🛒', body: 'يا {الاسم}، ده ميعاد طلبيتك المعتاد. اطلب زي آخر مرة بضغطة من الأبليكشن 📲' },
+            priceDrop: { title: '📉 نزل سعر {الصنف}', body: 'يا {الاسم}، {الصنف} اللي بتطلبه سعره نزل: {السعر} ج بدل {القديم} ج.' },
+            restock: { title: 'رجع تاني ✅ {الصنف}', body: 'يا {الاسم}، {الصنف} اللي طلبت نبهك عليه رجع متوفر. الحق اطلبه قبل ما يخلص!' }
+        });
+        const AUTO_NOTIF_NO_TPL = { repHot: 1, repNewCust: 1 };
+        function autoNotifCfg() { return Object.assign({ forgot: false, offerFav: false, repday: false, winback: false, cycle: true, priceDrop: true, restock: true, repHot: true, repNewCust: true }, ((notifSettingsRaw || {}).autoNotif) || {}); }
         function renderAutoNotifForm() {
             const box = document.getElementById('autoNotifBox'); if (!box) return;
             const c = autoNotifCfg(), st = window._autoNotifLast;
-            box.innerHTML = Object.keys(AUTO_NOTIF_DEF).map(k => `<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input type="checkbox" id="autoN_${k}" ${c[k] ? 'checked' : ''}> <b>${AUTO_NOTIF_DEF[k]}</b> <button class="btn btn-secondary btn-sm" type="button" title="تعديل الرسالة" onclick="editPromoTpl('${k}')">✏️</button></label>`).join('') +
+            box.innerHTML = Object.keys(AUTO_NOTIF_DEF).map(k => `<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input type="checkbox" id="autoN_${k}" ${c[k] ? 'checked' : ''}> <b>${AUTO_NOTIF_DEF[k]}</b> ${AUTO_NOTIF_NO_TPL[k] ? '' : `<button class="btn btn-secondary btn-sm" type="button" title="تعديل الرسالة" onclick="editPromoTpl('${k}')">✏️</button>`}</label>`).join('') +
                 `<div><button class="btn btn-success btn-sm admin-only" onclick="saveAutoNotif()"><i class="fas fa-save"></i> حفظ</button> <span style="font-size:12px;color:var(--text-light);">${st ? 'آخر تشغيل ' + new Date(st.at).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) + ' — اتبعت ' + st.sent : 'بتشتغل لوحدها كل 10 دقايق من أي جهاز مدير/محاسب فاتح السيستم'}</span></div>`;
         }
         function saveAutoNotif() {
@@ -9806,7 +9814,7 @@
         function autoNotifTick() {
             try {
                 if (autoNotifBusy || !db || !currentUser || !['admin', 'accountant'].includes(xlRole()) || !isCloudReady()) return;
-                const c = autoNotifCfg(); if (!Object.keys(AUTO_NOTIF_DEF).some(k => c[k])) return;
+                const c = autoNotifCfg(); if (!['forgot', 'offerFav', 'repday', 'winback'].some(k => c[k])) return;   // الباقي بيبعته السيرفر
                 const now = new Date(), h = now.getHours() + now.getMinutes() / 60;
                 if (h < 10 || h >= 21.5) return;   // مفيش إشعارات بدري أو متأخر
                 autoNotifBusy = true;
