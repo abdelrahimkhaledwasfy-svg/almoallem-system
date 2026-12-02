@@ -3111,11 +3111,8 @@
         // ==================== DATA STORAGE ====================
         // (2026-11-27) لو نسخة البيانات المحفوظة على الجهاز بايظة، منوقفش السيستم كله — بنتجاهلها والسحابة بتملاها تاني
         function lsParse(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { console.error('local data corrupted:', k); (window.__bootErrs = window.__bootErrs || []).push('local ' + k); return null; } }
-        let products = lsParse('products') || [
-            { code: 'P001', name: 'منتج تجريبي 1', unit: 'قطعة', price: 100, cost: 70, minStock: 10 },
-            { code: 'P002', name: 'منتج تجريبي 2', unit: 'كرتونة', price: 250, cost: 180, minStock: 5 },
-            { code: 'P003', name: 'منتج تجريبي 3', unit: 'كيلو', price: 45, cost: 30, minStock: 20 }
-        ];
+        // (2026-12-02) اتشالت الأصناف التجريبية (P001-P003): جهاز نسخته فاضية كان بيرفعها فوق الأصناف الحقيقية بنفس الكود
+        let products = lsParse('products') || [];
         let customers = lsParse('customers') || [];
         let suppliers = lsParse('suppliers') || [];
         let salesmen = lsParse('salesmen') || [];
@@ -3410,7 +3407,8 @@
             if (trustServer) { try { console.warn('money guard: ' + key + ' — kept ' + missingLocally + ' cloud records the device was missing'); logAction('تنبيه أمان', 'الجهاز ده كان ناقصه ' + missingLocally + ' سجل (' + key + ') — اترجعوا من السحابة ومامسحناش حاجة'); } catch (e) {} }
             let out = serverArr.filter(it => { const id = it[idField]; if (!trustServer && prevMap[id] !== undefined && !localMap[id]) { pending = true; return false; } return true; });
             // لو فيه تعديل محلي لسه ما اترفعش، ناخد الخانات اللي اتعدلت محليًا بس فوق نسخة السحابة (مش الكارت القديم كله)
-            out = out.map(it => { const id = it[idField], loc = localMap[id]; if (loc && prevMap[id] !== undefined && JSON.stringify(loc) !== prevMap[id]) {
+            // (2026-12-02) الجهاز اللي نسخته قديمة/ناقصة (trustServer) مايرفعش تعديلات محلية فوق السحابة
+            out = out.map(it => { const id = it[idField], loc = localMap[id]; if (!trustServer && loc && prevMap[id] !== undefined && JSON.stringify(loc) !== prevMap[id]) {
                 pending = true; const prevObj = JSON.parse(prevMap[id]); const merged = Object.assign({}, it);
                 Object.keys(loc).forEach(f => { if (JSON.stringify(loc[f]) !== JSON.stringify(prevObj[f])) merged[f] = loc[f]; });
                 return merged; } return it; });
