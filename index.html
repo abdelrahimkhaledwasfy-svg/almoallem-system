@@ -4800,6 +4800,7 @@
                     }
                 }
                 knownOrderIds = currentIds;
+                try { custChgCheck(); } catch (e) { console.warn('custChgCheck', e); }
 
                 renderCustomerOrders();
                 updatePendingOrdersBadge();
@@ -4991,7 +4992,7 @@
                 }
 
                 return `<tr class="${rowClass}"><td>${cb}</td><td><span class="badge badge-primary">${o.id.slice(-6)}</span></td><td>${o.customerName || o.customerCode || '-'}<br><span style="font-size:11px;color:var(--text-light);">${o.phone || o.customerCode || ''}</span><br>${o.repCode ? `<span class="badge" style="background:#EEEDFE;color:#3C3489;margin-top:4px;"><i class="fas fa-user-tie"></i> من المندوب: ${escapeHtml(o.repName || o.repCode)}</span>` : `<span class="badge" style="background:#E1F5EE;color:#085041;margin-top:4px;"><i class="fas fa-mobile-alt"></i> من العميل</span>`}</td>
-                <td style="max-width:280px;">${itemsSummary}</td>
+                <td style="max-width:280px;">${itemsSummary}${custChgBadgeHtml(o)}</td>
                 <td style="max-width:200px;font-size:12px;">${addressInfo}<br><span class="badge badge-info" style="margin-top:4px;">${deliveryLabel}</span>${deliveryAssignmentHtml(o)}</td>
                 <td><strong style="color:var(--accent);">${(o.total || 0).toFixed(2)} ج.م</strong>${o.discountFromPoints > 0 ? `<br><span style="font-size:10px;color:var(--text-light);">(خصم نقاط: ${o.discountFromPoints.toFixed(2)})</span>` : ''}</td>
                 <td>${time}</td><td><span class="badge ${st.cls}">${st.label}</span>${ratingHtml}</td>
@@ -9352,7 +9353,8 @@
             ready: 'مناديب التسليم: طلب جاهز للتوصيل',
             rejected: 'مندوب البيع: طلبه اترفض',
             returned: 'مندوب البيع: طلبه ماتسلمش',
-            edited: 'مندوب البيع: طلبه اتعدل'
+            edited: 'مندوب البيع: طلبه اتعدل',
+            custChange: 'مندوب العميل: العميل لغى أو عدّل طلبه من الأبليكشن'
         };
         const NOTIF_STAFF = {
             newOrder: { label: 'طلب جديد', roles: ['admin', 'accountant', 'warehouse_keeper'], icon: 'fa-shopping-basket', section: 'customer-orders' },
@@ -9365,8 +9367,82 @@
             cashClose: { label: 'الخزنة ما اتقفلتش', roles: ['admin', 'accountant'], icon: 'fa-cash-register', section: 'treasury' },
             reserved: { label: 'طلبات قديمة حاجزة بضاعة', roles: ['admin', 'accountant', 'warehouse_keeper'], icon: 'fa-lock', section: 'inventory' },
             // (2026-10-30) رقابة للمدير: عجز في مرتجع مندوب، فرق بين التحصيل والفاتورة، فرق في قفل الخزنة
-            control: { label: 'عجز أو فرق في الفلوس/المرتجعات', roles: ['admin'], icon: 'fa-user-shield', section: 'rep-custody' }
+            control: { label: 'عجز أو فرق في الفلوس/المرتجعات', roles: ['admin'], icon: 'fa-user-shield', section: 'rep-custody' },
+            // (2026-12-03) العميل لغى أو عدّل طلبه بنفسه من الأبليكشن
+            custChange: { label: 'العميل لغى أو عدّل طلبه', roles: ['admin', 'accountant', 'warehouse_keeper'], icon: 'fa-user-edit', section: 'customer-orders' }
         };
+        // ---------- (2026-12-03) إلغاء/تعديل العميل لطلبه من الأبليكشن ----------
+        // الأبليكشن بيكتب custCancelAt/custCancelBy وcustEdits [{at, up, by:{t:'customer'|'rep'}, ch:[{c,n,u,f,t}]}]
+        function custChgEvents(o) {
+            const out = [];
+            if (o.custCancelAt) out.push({ type: 'cancel', at: Number(o.custCancelAt), up: Number(o.custCancelAt), by: o.custCancelBy || { t: 'customer' }, ch: [] });
+            (Array.isArray(o.custEdits) ? o.custEdits : []).forEach(e => { if (e && e.at) out.push({ type: 'edit', at: Number(e.at), up: Number(e.up || e.at), by: e.by || { t: 'customer' }, ch: e.ch || [] }); });
+            return out;
+        }
+        function custChgId(o, ev) { return (ev.type === 'cancel' ? 'ccx_' : 'ced_') + o.id + '_' + ev.at; }
+        function custChgQty(v) { return Number.isInteger(Number(v)) ? String(Number(v)) : Number(v).toFixed(2); }
+        function custChgText(ch) {
+            return (ch || []).map(x => `${x.n || x.c}${x.u ? ' (' + x.u + ')' : ''}: ` + (Number(x.f) === 0 ? 'اتضاف ' + custChgQty(x.t) : Number(x.t) === 0 ? 'اتشال (كان ' + custChgQty(x.f) + ')' : 'كان ' + custChgQty(x.f) + ' ← بقى ' + custChgQty(x.t))).join('، ');
+        }
+        function custChgName(o) { return o.shopName || o.customerName || 'عميل'; }
+        function custChgTitle(o, ev) {
+            const rep = ev.by && ev.by.t === 'rep';
+            if (ev.type === 'cancel') return rep ? `المندوب ${ev.by.name || ev.by.code || ''} لغى طلب ${custChgName(o)}` : `${custChgName(o)} لغى طلبه`;
+            return rep ? `المندوب ${ev.by.name || ev.by.code || ''} عدّل طلب ${custChgName(o)}` : `${custChgName(o)} عدّل طلبه`;
+        }
+        function custChgDetail(o, ev) {
+            const id6 = '#' + String(o.id).slice(-6);
+            if (ev.type === 'cancel') return `${id6} — ${(o.items || []).slice(0, 4).map(i => `${i.productName || i.productCode} ${custChgQty(i.qty)}`).join('، ')}${(o.items || []).length > 4 ? '...' : ''} — ${(Number(o.total) || 0).toFixed(2)} ج.م`;
+            return `${id6} — ${custChgText(ev.ch)}`;
+        }
+        function custChgRepOf(o) {
+            try {
+                const l = notifLast10(o.phone || o.customerCode);
+                const c = customers.find(x => x.code === o.customerCode) || (l.length === 10 ? customers.find(x => notifLast10(x.phone) === l) : null);
+                const code = o.repCode || (c && c.salesmanCode) || '';
+                const rp = salesmen.find(x => x.code === code);
+                return rp && (!rp.status || rp.status === 'نشط') ? code : '';
+            } catch (e) { return ''; }
+        }
+        let custChgKnown = null, custChgPushTimer = null;
+        function custChgCheck() {
+            const now = Date.now(), list = [];
+            customerOrders.forEach(o => custChgEvents(o).forEach(ev => { if (now - ev.at < 48 * 3600000) list.push({ id: custChgId(o, ev), o, ev }); }));
+            if (custChgKnown && staffAlertAllowed('custChange')) {
+                const fresh = list.filter(x => !custChgKnown.has(x.id));
+                if (fresh.length) {
+                    try { playNewOrderSound(); } catch (e) {}
+                    const x = fresh[0];
+                    showToast(fresh.length === 1 ? (x.ev.type === 'cancel' ? '❌ ' : '✏️ ') + custChgTitle(x.o, x.ev) + ' — ' + custChgDetail(x.o, x.ev) : `⚠️ ${fresh.length} طلبات اتلغت أو اتعدلت من العملاء — شوف الجرس`, 'warning', 10000);
+                }
+            }
+            custChgKnown = new Set(list.map(x => x.id));
+            if (list.length) scheduleCustChgRepPush(5000);
+        }
+        function scheduleCustChgRepPush(ms) { clearTimeout(custChgPushTimer); custChgPushTimer = setTimeout(custChgRepPush, ms || 100000); }
+        // إشعار لمندوب العميل (مرة واحدة لكل إلغاء/تعديل — نفس قفل الإشعارات التلقائية، فالسيرفر والسيستم مايبعتوش مرتين)
+        function custChgRepPush() {
+            try {
+                if (!db || !currentUser || !['admin', 'accountant'].includes(xlRole()) || !isCloudReady()) return;
+                if (!nsGet().rep.custChange) return;
+                const hr = new Date().getHours() + new Date().getMinutes() / 60; if (hr < 7 || hr >= 23.5) return;   // مانزعجش المندوب بالليل — السيرفر بيبعتها الصبح
+                const now = Date.now(), jobs = [];
+                let wait = false;
+                customerOrders.forEach(o => custChgEvents(o).forEach(ev => {
+                    if ((ev.by && ev.by.t === 'rep') || now - ev.at > 12 * 3600000) return;
+                    if (ev.type === 'edit' && now - ev.up < 90000) { wait = true; return; }   // العميل لسه بيعدّل — نستنى يخلّص
+                    const rep = custChgRepOf(o); if (!rep) return;
+                    jobs.push({ key: 'cxr_' + o.id + '_' + ev.at, rep, title: ev.type === 'cancel' ? '❌ عميل لغى طلبه' : '✏️ عميل عدّل طلبه', body: custChgTitle(o, ev) + ' — ' + custChgDetail(o, ev), extra: { kind: 'order', orderId: o.id } });
+                }));
+                if (wait) scheduleCustChgRepPush(100000);
+                if (!jobs.length) return;
+                autoClaim(jobs.map(j => j.key)).then(got => { const g = new Set(got); jobs.forEach(j => { if (g.has(j.key)) notifyRep(j.rep, j.title, j.body, j.extra).catch(() => {}); }); }).catch(e => console.warn('custChg push:', e && e.message));
+            } catch (e) { console.warn('custChgRepPush', e); }
+        }
+        function custChgBadgeHtml(o) {
+            const evs = custChgEvents(o); if (!evs.length) return '';
+            return evs.map(ev => `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;font-size:11.5px;line-height:1.6;${ev.type === 'cancel' ? 'background:#FDECEC;color:#8B1C1C;' : 'background:#FFF6E0;color:#7A5200;'}"><i class="fas ${ev.type === 'cancel' ? 'fa-times-circle' : 'fa-user-edit'}"></i> <strong>${ev.type === 'cancel' ? (ev.by && ev.by.t === 'rep' ? 'ألغاه المندوب' : 'ألغاه العميل') : (ev.by && ev.by.t === 'rep' ? 'اتعدّل من المندوب' : 'اتعدّل من العميل')}</strong> <span style="opacity:.8;">${new Date(ev.up || ev.at).toLocaleString('ar-EG', { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'numeric' })}</span>${ev.type === 'edit' ? '<br>' + escapeHtml(custChgText(ev.ch)) : ''}</div>`).join('');
+        }
         let notifSettingsRaw = (function() { try { return JSON.parse(localStorage.getItem('notifSettings') || '{}') || {}; } catch (e) { return {}; } })();
         let notifSettingsListenerStarted = false;
         function nsGet() {
@@ -10193,6 +10269,7 @@
             const add = (k, id, title, detail, at) => out.push({ k, id, title, detail, at: at || now, icon: NOTIF_STAFF[k].icon, section: NOTIF_STAFF[k].section });
             const oname = o => o.shopName || o.customerName || 'عميل';
             if (staffAlertAllowed('newOrder')) customerOrders.filter(o => o.status === 'pending').forEach(o => add('newOrder', 'ord_' + o.id, 'طلب جديد من ' + oname(o), `#${String(o.id).slice(-6)} — ${(Number(o.total) || 0).toLocaleString('en-US')} ج.م${o.repName ? ' — من المندوب ' + o.repName : ''}`, Number(o.createdAt) || now));
+            if (staffAlertAllowed('custChange')) customerOrders.forEach(o => custChgEvents(o).forEach(ev => { if (now - ev.at < 48 * 3600000) add('custChange', custChgId(o, ev), custChgTitle(o, ev), custChgDetail(o, ev), ev.up || ev.at); }));
             if (staffAlertAllowed('late')) {
                 const lim = s.lateHours * 3600000;
                 customerOrders.filter(o => (o.status === 'pending' || o.status === 'preparing') && now - (Number(o.createdAt) || now) > lim).forEach(o => add('late', 'late_' + o.id, 'طلب متأخر: ' + oname(o), `#${String(o.id).slice(-6)} — بقاله ${Math.floor((now - Number(o.createdAt)) / 3600000)} ساعة ${o.status === 'pending' ? 'لسه جديد' : 'قيد التجهيز'}`, (Number(o.createdAt) || now) + lim));

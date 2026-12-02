@@ -8,7 +8,7 @@
 // 3) dailyBackup الساعة 3 الفجر: نسخة كاملة من كل الجداول في backups/<اليوم>
 // كل حاجة هنا بتقرا وبتكتب في نفس الأماكن اللي السيستم بيستخدمها؛ مفيش أي مسح لبيانات.
 process.env.TZ = 'Africa/Cairo';
-const SERVER_VERSION = '2026-11-30-1';   // بيتغير مع كل رفع عشان Firebase يعيد إنشاء المواعيد
+const SERVER_VERSION = '2026-12-03-1';   // بيتغير مع كل رفع عشان Firebase يعيد إنشاء المواعيد
 
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { setGlobalOptions } = require('firebase-functions/v2');
@@ -432,6 +432,28 @@ async function smartNotifTick() {
             }
             if (!rep) return;
             jobs.push({ key: 'newc_' + l, rep, title: '🆕 عميل جديد في منطقتك', body: `${pr.shopName || pr.customerName || 'عميل جديد'}${pr.neighborhood ? ' — ' + pr.neighborhood : ''}${pr.addressDetail ? ' (' + pr.addressDetail + ')' : ''} عمل حساب على الأبليكشن. عدّي عليه وعرّفه بنفسك 👋`, extra: { kind: 'repNewCust' } });
+        });
+    }
+    // (8) custChange — العميل لغى أو عدّل طلبه من الأبليكشن → إشعار لمندوبه (نفس مفتاح السيستم cxr_ فمايتبعتش مرتين)
+    if ((ns.rep || {}).custChange !== false && h >= 7 && h < 23.5) {
+        const since = Date.now() - 12 * H;
+        const [a1, a2] = await Promise.all(['custCancelAt', 'custEditAt'].map(f => db.collection('customerOrders').where(f, '>=', since).get().then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => [])));
+        const seen = new Set(), q = n => Number.isInteger(Number(n)) ? String(Number(n)) : Number(n).toFixed(2);
+        a1.concat(a2).forEach(o => {
+            if (seen.has(o.id)) return; seen.add(o.id);
+            const c = custByL[last10(o.phone || o.customerCode)] || customers.find(x => x.code === o.customerCode);
+            const rp = repActive(o.repCode || (c && c.salesmanCode) || ''); if (!rp) return;
+            const nm = o.shopName || o.customerName || nameOf(c), id6 = '#' + String(o.id).slice(-6);
+            const evs = [];
+            if (o.custCancelAt) evs.push({ type: 'cancel', at: Number(o.custCancelAt), up: Number(o.custCancelAt), by: o.custCancelBy || {} });
+            (o.custEdits || []).forEach(e => { if (e && e.at) evs.push({ type: 'edit', at: Number(e.at), up: Number(e.up || e.at), by: e.by || {}, ch: e.ch || [] }); });
+            evs.forEach(ev => {
+                if (ev.by.t === 'rep' || ev.at < since || Date.now() - ev.up < 90000) return;
+                const body = ev.type === 'cancel'
+                    ? `${nm} لغى طلبه — ${id6} — ${(o.items || []).slice(0, 4).map(i => (i.productName || i.productCode) + ' ' + q(i.qty)).join('، ')} — ${(Number(o.total) || 0).toFixed(2)} ج.م`
+                    : `${nm} عدّل طلبه — ${id6} — ` + ev.ch.map(x => `${x.n || x.c}${x.u ? ' (' + x.u + ')' : ''}: ` + (Number(x.f) === 0 ? 'اتضاف ' + q(x.t) : Number(x.t) === 0 ? 'اتشال (كان ' + q(x.f) + ')' : 'كان ' + q(x.f) + ' ← بقى ' + q(x.t))).join('، ');
+                jobs.push({ key: 'cxr_' + o.id + '_' + ev.at, rep: rp.code, title: ev.type === 'cancel' ? '❌ عميل لغى طلبه' : '✏️ عميل عدّل طلبه', body, extra: { kind: 'custChange', orderId: o.id } });
+            });
         });
     }
     // ملفات العملاء (بتتحسب كل ليلة) — للتذكير بالميعاد ونزول السعر

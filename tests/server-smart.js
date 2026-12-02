@@ -42,6 +42,11 @@ let ok = true; const check = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m);
   store['meta/custProfiles'] = { c: { '1033334444': { e: 7, h: 21, l: Math.floor((FIX - 7 * D) / 1000), top: ['P2'] }, '1055556666': { e: 0, h: 12, l: Math.floor((FIX - 3 * D) / 1000), top: ['P1'] } } };
   // (4) C2 طالب "نبهني" على P2 اللي رجع
   store['customerCarts/seen_01033334444'] = { phone: '01033334444', restock: { P2: FIX - D }, restockAt: FIX - D };
+  // (8) C3 لغى طلبه، وC2 عدّل طلبه (سكر 15 → 5)، وطلب اتعدّل من ثواني (لسه بيعدّل → مايتبعتش دلوقتي)، وتعديل عمله المندوب نفسه (مايتبعتلوش)
+  store['customerOrders/O1'] = { customerCode: '01055556666', phone: '01055556666', customerName: 'محل ج', status: 'rejected', total: 300, items: [{ productCode: 'P2', productName: 'سكر', qty: 15 }], createdAt: FIX - 2 * H, custCancelAt: FIX - 20 * 60000, custCancelBy: { t: 'customer' } };
+  store['customerOrders/O2'] = { customerCode: '01033334444', phone: '01033334444', customerName: 'محل ب', status: 'pending', total: 100, items: [], createdAt: FIX - 30 * H, custEditAt: FIX - 10 * 60000, custEdits: [{ at: FIX - 12 * 60000, up: FIX - 10 * 60000, by: { t: 'customer' }, ch: [{ c: 'P2', n: 'سكر', u: '', f: 15, t: 5 }] }] };
+  store['customerOrders/O3'] = { customerCode: '01011112222', phone: '01011112222', customerName: 'محل أ', status: 'pending', total: 90, items: [], createdAt: FIX - 30 * H, custEditAt: FIX - 30000, custEdits: [{ at: FIX - 40000, up: FIX - 30000, by: { t: 'customer' }, ch: [{ c: 'P1', n: 'زيت', u: '', f: 2, t: 1 }] }] };
+  store['customerOrders/O4'] = { customerCode: '01011112222', phone: '01011112222', customerName: 'محل أ', status: 'pending', total: 90, items: [], createdAt: FIX - 30 * H, custEditAt: FIX - 20 * 60000, custEdits: [{ at: FIX - 20 * 60000, up: FIX - 20 * 60000, by: { t: 'rep', code: 'R1' }, ch: [{ c: 'P1', n: 'زيت', u: '', f: 2, t: 4 }] }] };
   const r = await T.smartNotifTick();
   console.log('النتيجة:', JSON.stringify(r));
   const to = t => sent.filter(s => s.targetPhone === t).map(s => s.title);
@@ -52,6 +57,10 @@ let ok = true; const check = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m);
   // "رجع تاني" العميل هو اللي طلبه، فمش محسوب تسويق؛ والتسويقي (ميعاد/سعر/عرض) واحد بس في اليوم
   check(c2.filter(t => /ميعاد طلبيتك|نزل سعر/.test(t)).length === 1 && c2.some(t => /رجع تاني.*سكر/.test(t)), 'العميل التاني: تسويقي واحد بس + "رجع تاني" اللي طلبه: ' + c2.join(' | '));
   check(!(store['customerCarts/seen_01033334444'].restock || {}).P2 || c2.some(t => /ميعاد/.test(t)), 'طلب "نبهني" اتشال بعد ما اتبعت');
+  const rb = sent.filter(s => s.targetPhone === 'rep_R1').map(s => s.title + ' | ' + (s.message || s.body || JSON.stringify(s.contents || '')));
+  check(rb.some(t => /لغى طلبه/.test(t) && /محل ج/.test(t)), 'المندوب اتبعتله إن العميل لغى طلبه');
+  check(rb.some(t => /عدّل طلبه/.test(t) && /سكر: كان 15 ← بقى 5/.test(t)), 'المندوب اتبعتله التعديل بالتفصيل (سكر 15 ← 5)');
+  check(!rb.some(t => /زيت: كان 2/.test(t)), 'التعديل اللي لسه بيحصل والتعديل اللي المندوب عمله مااتبعتوش');
   const before = sent.length; await T.smartNotifTick();
   check(sent.length === before, 'تاني تشغيل مبيبعتش نفس الإشعارات تاني (' + (sent.length - before) + ')');
   process.exit(ok ? 0 : 1);
