@@ -1,24 +1,25 @@
-// تشخيص (قراية بس): أصناف "منتج تجريبي" — هل اتكتبت على أصناف حقيقية؟ (أسماء أصناف بس، مفيش بيانات عملاء)
+// تشخيص (قراية بس): الأصناف P001-P003 — مقارنة بالنسخة الاحتياطية + طلبات/فواتير النهارده عليها + تنبيهات الأمان
 const admin = require('../functions/node_modules/firebase-admin');
 admin.initializeApp({ projectId: 'almoallem-system' });
 const db = admin.firestore();
-const show = p => p ? `${p.code} | ${p.name} | سعر ${p.price} | تكلفة ${p.cost} | وحدة ${p.unit} | في الأبليكشن ${p.showInApp} | addedAt ${p.addedAt ? new Date(p.addedAt).toISOString() : '-'}` : '-';
+const C = ['P001', 'P002', 'P003'];
 (async () => {
-  const prods = (await db.collection('productRecords').get()).docs.map(d => Object.assign({ _id: d.id }, d.data()));
-  console.log('عدد الأصناف:', prods.length);
-  prods.filter(p => /تجريبي/.test(p.name || '') || ['P001', 'P002', 'P003'].includes(p.code) || /كنز/.test(p.name || '')).forEach(p => console.log('LIVE', p._id, '=>', show(p)));
-  const days = (await db.collection('backups').get()).docs.map(d => d.id).sort().reverse();
-  for (const day of days.slice(0, 14)) {
-    try {
-      const parts = (await db.collection('backups').doc(day).collection('parts').get()).docs.map(d => d.data()).sort((a, b) => a.i - b.i);
-      const j = JSON.parse(parts.map(p => p.data).join(''));
-      const arr = j.products || Object.values((j.raw || {}).productRecords || {});
-      const pick = arr.filter(p => ['P001', 'P002', 'P003'].includes(p.code) || /تجريبي|كنز/.test(p.name || ''));
-      console.log('BACKUP', day, 'n=' + arr.length, pick.map(p => `${p.code}:${p.name}:${p.price}`).join(' || '));
-    } catch (e) { console.log('BACKUP', day, 'err', e.message); }
+  const parts = (await db.collection('backups').doc('2026-12-02').collection('parts').get()).docs.map(d => d.data()).sort((a, b) => a.i - b.i);
+  const j = JSON.parse(parts.map(p => p.data).join(''));
+  const bk = {}; (j.products || []).forEach(p => { bk[p.code] = p; });
+  for (const c of C) {
+    const s = await db.collection('productRecords').doc(c).get();
+    console.log('LIVE', c, s.exists ? JSON.stringify(s.data()).slice(0, 400) : 'MISSING');
+    console.log('BACK', c, JSON.stringify(bk[c] || null).slice(0, 400));
+    const inv = await db.collection('inventoryRecords').doc(c).get();
+    console.log('INV ', c, inv.exists ? JSON.stringify(inv.data()).slice(0, 200) : 'MISSING', '| backup inv', JSON.stringify((j.inventory || {})[c] || null).slice(0, 200));
   }
-  const logs = (await db.collection('auditLogRecords').where('date', '>=', new Date(Date.now() - 20 * 86400000).toISOString()).get()).docs.map(d => d.data())
-    .filter(l => /P00[123]\b|تجريبي|كنز/.test(String(l.details || '')) || /صنف|استعادة|مزامنة|استيراد/.test(String(l.type || '')));
-  logs.sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(-40).forEach(l => console.log('LOG', l.date, l.fullName || l.username, l.role, '|', l.type, '|', String(l.details || '').slice(0, 160)));
+  const since = new Date('2026-12-02T00:00:00Z').getTime();
+  const ords = (await db.collection('customerOrders').where('createdAt', '>=', since).get()).docs.map(d => Object.assign({ id: d.id }, d.data()));
+  ords.forEach(o => (o.items || []).filter(x => C.includes(x.productCode)).forEach(x => console.log('ORDER', o.id, o.status, x.productCode, x.productName, 'qty', x.qty, 'price', x.price)));
+  const invs = (await db.collection('invoiceRecords').get()).docs.map(d => d.data()).filter(i => String(i.date || '') >= '2026-12-02');
+  invs.forEach(i => (i.items || []).filter(x => C.includes(x.productCode)).forEach(x => console.log('INVOICE', i.id, i.type, x.productCode, x.productName, 'qty', x.qty || x.quantity, 'price', x.price)));
+  const logs = (await db.collection('auditLogRecords').where('date', '>=', '2026-11-26').get()).docs.map(d => d.data()).filter(l => /تنبيه أمان/.test(l.type || '') || /local products|تجريبي/.test(String(l.details || '')));
+  logs.sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(l => console.log('SEC', l.date, l.fullName || l.username, l.role, '|', l.type, '|', String(l.details || '').slice(0, 220)));
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
