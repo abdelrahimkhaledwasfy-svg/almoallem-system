@@ -18196,6 +18196,8 @@
         // ==================== (2026-12-07) تقرير المبيعات — فلتر زي الزيارات: مبيعات / بالعملاء / بالمنتجات / مناديب التسليم ====================
         // قبل خصم المرتجعات وبعده. اليوم = يوم بيع (9ص→9ص) بوقت الطلب. المرتجع بيترد لفاتورته الأصلية.
         let srState = { tab: 'invoices' };
+        let srStCache = {};
+        function srSaleTime(i) { if (srStCache[i.id] != null) return srStCache[i.id]; const v = saleTimeOf(i); srStCache[i.id] = v; return v; }
         function srFmt(n) { return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
         function srIso(d) { const p2 = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
         function srRange(f, t) { const a = new Date(f + 'T09:00:00').getTime(); const e = new Date(t + 'T09:00:00'); e.setDate(e.getDate() + 1); return [a, e.getTime() - 1]; }
@@ -18231,12 +18233,13 @@
             if (!f || !t) return null;
             const [fromMs, toMs] = srRange(f, t);
             if (toMs < fromMs) { showToast('تاريخ البداية بعد النهاية', 'error'); return null; }
+            srStCache = {};
             const custBy = {}; customers.forEach(c => { custBy[c.code] = c; });
             const invById = {}; invoices.forEach(i => { invById[i.id] = i; });
             const rep = document.getElementById('srRep').value, delRep = document.getElementById('srDelRep').value, q = (document.getElementById('srSearch').value || '').trim();
             const matchCust = code => { if (!q) return true; const c = custBy[code] || {}; return [c.name, c.shopName, c.phone, code].join(' ').indexOf(q) !== -1; };
             const invs = invoices.filter(i => i.type === 'sale')
-                .filter(i => { const ms = saleTimeOf(i); return ms >= fromMs && ms <= toMs; })
+                .filter(i => { const ms = srSaleTime(i); return ms >= fromMs && ms <= toMs; })
                 .filter(i => !rep || srRepCodeOf(i, custBy) === rep)
                 .filter(i => !delRep || (i.deliveredByRepCode || '') === delRep)
                 .filter(i => matchCust(i.customerCode));
@@ -18271,13 +18274,13 @@
         function srTableInvoices(invs, rets, custBy) {
             const retByInv = {}; rets.forEach(r => { retByInv[r.originalInvoiceId] = (retByInv[r.originalInvoiceId] || 0) + (Number(r.grandTotal) || 0); });
             const ft = ms => new Date(ms).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' });
-            const rows = invs.slice().sort((a, b) => saleTimeOf(b) - saleTimeOf(a));
+            const rows = invs.slice().sort((a, b) => srSaleTime(b) - srSaleTime(a));
             if (!rows.length) return '<p style="padding:14px;color:var(--text-light);">مفيش فواتير بالفلتر ده</p>';
             let tb = 0, tr = 0;
             const body = rows.slice(0, 1000).map(i => {
                 const b = Number(i.grandTotal) || 0, r = retByInv[i.id] || 0; tb += b; tr += r;
                 const rc = srRepCodeOf(i, custBy);
-                return `<tr><td style="white-space:nowrap;">${ft(saleTimeOf(i))}</td><td>${escapeHtml(String(i.number || ''))}</td><td><b>${escapeHtml(srCustLabel(i.customerCode, custBy))}</b></td><td>${escapeHtml(rc ? repName(rc) : '—')}</td><td>${escapeHtml(i.deliveredByRepName || '—')}</td><td>${srFmt(b)}</td><td style="color:#A32D2D;">${r ? srFmt(r) : '—'}</td><td><b>${srFmt(b - r)}</b></td></tr>`;
+                return `<tr><td style="white-space:nowrap;">${ft(srSaleTime(i))}</td><td>${escapeHtml(String(i.number || ''))}</td><td><b>${escapeHtml(srCustLabel(i.customerCode, custBy))}</b></td><td>${escapeHtml(rc ? repName(rc) : '—')}</td><td>${escapeHtml(i.deliveredByRepName || '—')}</td><td>${srFmt(b)}</td><td style="color:#A32D2D;">${r ? srFmt(r) : '—'}</td><td><b>${srFmt(b - r)}</b></td></tr>`;
             }).join('');
             const foot = `<tr style="background:var(--primary);color:#fff;font-weight:700;"><td colspan="5">الإجمالي</td><td>${srFmt(tb)}</td><td>${srFmt(tr)}</td><td>${srFmt(tb - tr)}</td></tr>`;
             return `<table id="srInnerTable"><thead><tr><th>التاريخ</th><th>رقم الفاتورة</th><th>العميل / المحل</th><th>مندوب البيع</th><th>مندوب التسليم</th><th>قبل المرتجعات</th><th>المرتجع</th><th>الصافي</th></tr></thead><tbody>${body}${foot}</tbody></table>${rows.length > 1000 ? '<p style="padding:8px;color:var(--text-light);">ظاهر أول 1000 فاتورة — نزّل الإكسيل للكل</p>' : ''}`;
