@@ -528,6 +528,7 @@
             <li class="nav-item" data-section="suppliers"><a class="nav-link" href="javascript:void(0)" onclick="showSection('suppliers')"><i class="fas fa-truck"></i><span class="menu-text">قاعدة الموردين</span></a></li>
             <li class="nav-item" data-section="salesmen"><a class="nav-link" href="javascript:void(0)" onclick="showSection('salesmen')"><i class="fas fa-user-tie"></i><span class="menu-text">قاعدة المناديب</span></a></li>
             <li class="nav-item" data-section="daily-sales"><a class="nav-link" href="javascript:void(0)" onclick="showSection('daily-sales')"><i class="fas fa-calendar-day"></i><span class="menu-text">التقرير اليومي للمبيعات</span></a></li>
+            <li class="nav-item" data-section="sales-report"><a class="nav-link" href="javascript:void(0)" onclick="showSection('sales-report')"><i class="fas fa-file-invoice-dollar"></i><span class="menu-text">تقرير المبيعات</span></a></li>
             <li class="nav-item" data-section="reports"><a class="nav-link" href="javascript:void(0)" onclick="showSection('reports')"><i class="fas fa-chart-pie"></i><span class="menu-text">التقارير والتجميع</span></a></li>
             <li class="nav-item" data-section="users"><a class="nav-link" href="javascript:void(0)" onclick="showSection('users')"><i class="fas fa-user-shield"></i><span class="menu-text">المستخدمون والصلاحيات</span></a></li>
             <li class="nav-item" data-section="accounting"><a class="nav-link" href="javascript:void(0)" onclick="showSection('accounting')"><i class="fas fa-sitemap"></i><span class="menu-text">الشجرة المحاسبية والقيود</span></a></li>
@@ -2084,6 +2085,43 @@
             </div>
         </section>
 
+        <section id="sales-report-section" class="section">
+            <div class="card">
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+                    <button class="btn btn-sm btn-secondary sr-q" data-k="today" onclick="srQuick('today')">النهارده</button>
+                    <button class="btn btn-sm btn-secondary sr-q" data-k="yesterday" onclick="srQuick('yesterday')">امبارح</button>
+                    <button class="btn btn-sm btn-secondary sr-q" data-k="week" onclick="srQuick('week')">آخر 7 أيام</button>
+                    <button class="btn btn-sm btn-secondary sr-q" data-k="month" onclick="srQuick('month')">الشهر ده</button>
+                    <button class="btn btn-sm btn-secondary sr-q" data-k="lastmonth" onclick="srQuick('lastmonth')">الشهر اللي فات</button>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;">
+                    <div class="form-group" style="margin:0;"><label class="form-label">من يوم</label><input type="date" class="form-control" id="srFrom" onchange="srClearQuick();renderSalesReport()"></div>
+                    <div class="form-group" style="margin:0;"><label class="form-label">لحد يوم</label><input type="date" class="form-control" id="srTo" onchange="srClearQuick();renderSalesReport()"></div>
+                    <div class="form-group" style="margin:0;"><label class="form-label">مندوب البيع</label><select class="form-control" id="srRep" onchange="renderSalesReport()"><option value="">كل المناديب</option></select></div>
+                    <div class="form-group" style="margin:0;"><label class="form-label">مندوب التسليم</label><select class="form-control" id="srDelRep" onchange="renderSalesReport()"><option value="">كل المناديب</option></select></div>
+                    <div class="form-group" style="margin:0;flex:1;min-width:160px;"><label class="form-label">بحث بالعميل</label><input class="form-control" id="srSearch" placeholder="اسم / محل / تليفون" oninput="renderSalesReport()"></div>
+                    <button class="btn btn-secondary" onclick="renderSalesReport()" title="تحديث"><i class="fas fa-rotate"></i></button>
+                </div>
+                <p style="font-size:12px;color:var(--text-light);margin:10px 0 0;">اليوم محسوب من 9 الصبح لـ 9 الصبح (زي باقي السيستم). المرتجعات بتتحسب على يوم فاتورتها الأصلية.</p>
+            </div>
+            <div id="srStats" style="display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;"></div>
+            <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;" id="srTabs">
+                        <button class="btn btn-sm btn-primary sr-tab" data-t="invoices" onclick="srTab('invoices')">الفواتير</button>
+                        <button class="btn btn-sm btn-secondary sr-tab" data-t="customers" onclick="srTab('customers')">بالعملاء</button>
+                        <button class="btn btn-sm btn-secondary sr-tab" data-t="products" onclick="srTab('products')">بالمنتجات</button>
+                        <button class="btn btn-sm btn-secondary sr-tab" data-t="delreps" onclick="srTab('delreps')">مناديب التسليم</button>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="btn btn-success btn-sm" onclick="srExport()"><i class="fas fa-file-excel"></i> تصدير Excel</button>
+                        <button class="btn btn-secondary btn-sm" onclick="srPrint()"><i class="fas fa-print"></i> طباعة</button>
+                    </div>
+                </div>
+                <div class="table-container" id="srTable"></div>
+            </div>
+        </section>
+
         <section id="reports-section" class="section">
             <!-- (2026-10-17) تقرير العملاء المرن -->
             <div class="card" style="border-right:4px solid var(--primary);">
@@ -3157,10 +3195,10 @@
             // المحاسب: من غير الربحية خالص، وبيشوف المخزون (وأي تعديل مخزون منه بيحتاج اعتماد المدير)
             // (2026-10-30) المحاسب بقى شايل شغل أمين المخزن كمان: طلبات العملاء والتجهيز واستلام المرتجعات وتنبيهات المخزن.
             // اعتماد فواتير الشراء والجرد بقى للمدير بس (مايعتمدش شغله بنفسه).
-            accountant: { label: 'محاسب', sections: ['dashboard', 'customer-orders', 'invoices', 'purchase-invoice', 'purchase-approvals', 'purchase-returns', 'collections', 'treasury', 'expenses', 'rep-custody', 'inventory', 'products', 'suppliers', 'daily-sales', 'reports'] },
+            accountant: { label: 'محاسب', sections: ['dashboard', 'customer-orders', 'invoices', 'purchase-invoice', 'purchase-approvals', 'purchase-returns', 'collections', 'treasury', 'expenses', 'rep-custody', 'inventory', 'products', 'suppliers', 'daily-sales', 'sales-report', 'reports'] },
             warehouse_keeper: { label: 'أمين مخزن', sections: ['dashboard', 'customer-orders', 'purchase-invoice', 'purchase-returns', 'inventory', 'products', 'suppliers'] },
             // مشرف المبيعات: بيشوف داشبورد المتابعة بس (عرض فقط)، والحاجة الوحيدة اللي بيسجلها هي التارجت
-            sales_supervisor: { label: 'مشرف مبيعات', sections: ['sales-supervisor', 'rep-visits'], home: 'sales-supervisor' }
+            sales_supervisor: { label: 'مشرف مبيعات', sections: ['sales-supervisor', 'rep-visits', 'sales-report'], home: 'sales-supervisor' }
         };
         function getHomeSection() {
             const r = currentUser && ROLES[currentUser.role];
@@ -7950,6 +7988,7 @@
             if (sectionName === 'purchase-approvals') { try { checkUnappliedCounts(); } catch (e) { console.error(e); } }
             if (sectionName === 'accounting') { renderAccounting(); }
             if (sectionName === 'rep-visits') { try { initRepVisitsSection(); } catch (e) { console.error(e); } }
+            if (sectionName === 'sales-report') { try { initSalesReportSection(); } catch (e) { console.error(e); } }
             document.getElementById('sidebar').classList.remove('open');
         }
 
@@ -18152,6 +18191,147 @@
                 <table style="width:100%;border-collapse:collapse;">${tableHtml}</table>
                 <h3 style="text-align:left;">الإجمالي المالي: ${grandTotal} ج.م</h3>
             </div>`);
+        }
+
+        // ==================== (2026-12-07) تقرير المبيعات — فلتر زي الزيارات: مبيعات / بالعملاء / بالمنتجات / مناديب التسليم ====================
+        // قبل خصم المرتجعات وبعده. اليوم = يوم بيع (9ص→9ص) بوقت الطلب. المرتجع بيترد لفاتورته الأصلية.
+        let srState = { tab: 'invoices' };
+        function srFmt(n) { return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+        function srIso(d) { const p2 = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+        function srRange(f, t) { const a = new Date(f + 'T09:00:00').getTime(); const e = new Date(t + 'T09:00:00'); e.setDate(e.getDate() + 1); return [a, e.getTime() - 1]; }
+        function srClearQuick() { document.querySelectorAll('#sales-report-section .sr-q').forEach(x => { x.classList.remove('btn-primary'); x.classList.add('btn-secondary'); }); }
+        function srQuick(k) {
+            const today = svSalesDayStart(new Date()); let a = new Date(today), b = new Date(today);
+            if (k === 'yesterday') { a.setDate(a.getDate() - 1); b = new Date(a); }
+            else if (k === 'week') a.setDate(a.getDate() - 6);
+            else if (k === 'month') a.setDate(1);
+            else if (k === 'lastmonth') { a = new Date(today.getFullYear(), today.getMonth() - 1, 1); b = new Date(today.getFullYear(), today.getMonth(), 0); }
+            document.getElementById('srFrom').value = srIso(a); document.getElementById('srTo').value = srIso(b);
+            document.querySelectorAll('#sales-report-section .sr-q').forEach(x => x.classList.toggle('btn-primary', x.dataset.k === k));
+            document.querySelectorAll('#sales-report-section .sr-q').forEach(x => x.classList.toggle('btn-secondary', x.dataset.k !== k));
+            renderSalesReport();
+        }
+        function srTab(t) {
+            srState.tab = t;
+            document.querySelectorAll('#sales-report-section .sr-tab').forEach(x => x.classList.toggle('btn-primary', x.dataset.t === t));
+            document.querySelectorAll('#sales-report-section .sr-tab').forEach(x => x.classList.toggle('btn-secondary', x.dataset.t !== t));
+            renderSalesReport();
+        }
+        function initSalesReportSection() {
+            const rep = document.getElementById('srRep');
+            if (rep && rep.options.length <= 1) rep.innerHTML = '<option value="">كل المناديب</option>' + salesmen.filter(s => s.repType !== 'delivery').map(s => `<option value="${escapeHtml(s.code)}">${escapeHtml(s.name)}</option>`).join('');
+            const del = document.getElementById('srDelRep');
+            if (del && del.options.length <= 1) del.innerHTML = '<option value="">كل المناديب</option>' + salesmen.filter(s => s.repType === 'delivery').map(s => `<option value="${escapeHtml(s.code)}">${escapeHtml(s.name)}</option>`).join('');
+            if (!document.getElementById('srFrom').value) { srQuick('today'); return; }
+            renderSalesReport();
+        }
+        function srRepCodeOf(i, custBy) { const c = invRepCode(i); if (c) return c; const cu = custBy[i.customerCode]; return (cu && cu.salesmanCode) || ''; }
+        function srCompute() {
+            const f = document.getElementById('srFrom').value, t = document.getElementById('srTo').value;
+            if (!f || !t) return null;
+            const [fromMs, toMs] = srRange(f, t);
+            if (toMs < fromMs) { showToast('تاريخ البداية بعد النهاية', 'error'); return null; }
+            const custBy = {}; customers.forEach(c => { custBy[c.code] = c; });
+            const invById = {}; invoices.forEach(i => { invById[i.id] = i; });
+            const rep = document.getElementById('srRep').value, delRep = document.getElementById('srDelRep').value, q = (document.getElementById('srSearch').value || '').trim();
+            const matchCust = code => { if (!q) return true; const c = custBy[code] || {}; return [c.name, c.shopName, c.phone, code].join(' ').indexOf(q) !== -1; };
+            const invs = invoices.filter(i => i.type === 'sale')
+                .filter(i => { const ms = saleTimeOf(i); return ms >= fromMs && ms <= toMs; })
+                .filter(i => !rep || srRepCodeOf(i, custBy) === rep)
+                .filter(i => !delRep || (i.deliveredByRepCode || '') === delRep)
+                .filter(i => matchCust(i.customerCode));
+            const inSet = {}; invs.forEach(i => { inSet[i.id] = i; });
+            const rets = salesReturns.filter(r => inSet[r.originalInvoiceId]);
+            return { f, t, fromMs, toMs, custBy, invById, invs, rets };
+        }
+        function srCustLabel(code, custBy) { const c = custBy[code] || {}; return (c.shopName || c.name || code || 'بدون عميل'); }
+        function renderSalesReport() {
+            if (!invoices) return;
+            const data = srCompute(); if (!data) return;
+            const { custBy, invById, invs, rets } = data;
+            const before = invs.reduce((s, i) => s + (Number(i.grandTotal) || 0), 0);
+            const returns = rets.reduce((s, r) => s + (Number(r.grandTotal) || 0), 0);
+            const net = before - returns;
+            const profit = invs.reduce((s, i) => s + (Number(i.totalProfit) || 0), 0) - rets.reduce((s, r) => s + (Number(r.totalProfit) || 0), 0);
+            const cards = [
+                ['عدد الفواتير', invs.length, ''],
+                ['المبيعات قبل المرتجعات', srFmt(before) + ' ج', ''],
+                ['المرتجعات', srFmt(returns) + ' ج', 'color:#A32D2D;'],
+                ['الصافي بعد المرتجعات', srFmt(net) + ' ج', 'color:#0F6E56;'],
+                ['صافي الربح', srFmt(profit) + ' ج', 'color:#0F6E56;', true]
+            ];
+            document.getElementById('srStats').innerHTML = cards.map(x => `<div class="${x[3] ? 'profit-only' : ''}" style="flex:1;min-width:150px;background:var(--bg-white,#fff);border:1px solid var(--border-color,#eee);border-radius:12px;padding:12px 14px;"><div style="font-size:12px;color:var(--text-light);">${x[0]}</div><div style="font-size:22px;font-weight:700;margin-top:4px;${x[2]}">${x[1]}</div></div>`).join('');
+            const box = document.getElementById('srTable');
+            const tab = srState.tab;
+            if (tab === 'invoices') box.innerHTML = srTableInvoices(invs, rets, custBy);
+            else if (tab === 'customers') box.innerHTML = srTableCustomers(invs, rets, custBy);
+            else if (tab === 'products') box.innerHTML = srTableProducts(invs, rets);
+            else if (tab === 'delreps') box.innerHTML = srTableDelReps(invs, rets, invById);
+        }
+        function srTableInvoices(invs, rets, custBy) {
+            const retByInv = {}; rets.forEach(r => { retByInv[r.originalInvoiceId] = (retByInv[r.originalInvoiceId] || 0) + (Number(r.grandTotal) || 0); });
+            const ft = ms => new Date(ms).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' });
+            const rows = invs.slice().sort((a, b) => saleTimeOf(b) - saleTimeOf(a));
+            if (!rows.length) return '<p style="padding:14px;color:var(--text-light);">مفيش فواتير بالفلتر ده</p>';
+            let tb = 0, tr = 0;
+            const body = rows.slice(0, 1000).map(i => {
+                const b = Number(i.grandTotal) || 0, r = retByInv[i.id] || 0; tb += b; tr += r;
+                const rc = srRepCodeOf(i, custBy);
+                return `<tr><td style="white-space:nowrap;">${ft(saleTimeOf(i))}</td><td>${escapeHtml(String(i.number || ''))}</td><td><b>${escapeHtml(srCustLabel(i.customerCode, custBy))}</b></td><td>${escapeHtml(rc ? repName(rc) : '—')}</td><td>${escapeHtml(i.deliveredByRepName || '—')}</td><td>${srFmt(b)}</td><td style="color:#A32D2D;">${r ? srFmt(r) : '—'}</td><td><b>${srFmt(b - r)}</b></td></tr>`;
+            }).join('');
+            const foot = `<tr style="background:var(--primary);color:#fff;font-weight:700;"><td colspan="5">الإجمالي</td><td>${srFmt(tb)}</td><td>${srFmt(tr)}</td><td>${srFmt(tb - tr)}</td></tr>`;
+            return `<table id="srInnerTable"><thead><tr><th>التاريخ</th><th>رقم الفاتورة</th><th>العميل / المحل</th><th>مندوب البيع</th><th>مندوب التسليم</th><th>قبل المرتجعات</th><th>المرتجع</th><th>الصافي</th></tr></thead><tbody>${body}${foot}</tbody></table>${rows.length > 1000 ? '<p style="padding:8px;color:var(--text-light);">ظاهر أول 1000 فاتورة — نزّل الإكسيل للكل</p>' : ''}`;
+        }
+        function srTableCustomers(invs, rets, custBy) {
+            const g = {};
+            invs.forEach(i => { const k = i.customerCode || '—'; (g[k] = g[k] || { before: 0, ret: 0, count: 0 }); g[k].before += Number(i.grandTotal) || 0; g[k].count++; });
+            rets.forEach(r => { const k = r.customerCode || '—'; (g[k] = g[k] || { before: 0, ret: 0, count: 0 }); g[k].ret += Number(r.grandTotal) || 0; });
+            const arr = Object.keys(g).map(k => ({ k, ...g[k], net: g[k].before - g[k].ret })).sort((a, b) => b.net - a.net);
+            if (!arr.length) return '<p style="padding:14px;color:var(--text-light);">مفيش بيانات بالفلتر ده</p>';
+            let tb = 0, tr = 0, tc = 0;
+            const body = arr.map(x => { tb += x.before; tr += x.ret; tc += x.count; return `<tr><td><b>${escapeHtml(srCustLabel(x.k, custBy))}</b></td><td>${x.count}</td><td>${srFmt(x.before)}</td><td style="color:#A32D2D;">${x.ret ? srFmt(x.ret) : '—'}</td><td><b>${srFmt(x.net)}</b></td></tr>`; }).join('');
+            const foot = `<tr style="background:var(--primary);color:#fff;font-weight:700;"><td>الإجمالي</td><td>${tc}</td><td>${srFmt(tb)}</td><td>${srFmt(tr)}</td><td>${srFmt(tb - tr)}</td></tr>`;
+            return `<table id="srInnerTable"><thead><tr><th>العميل / المحل</th><th>عدد الفواتير</th><th>قبل المرتجعات</th><th>المرتجعات</th><th>الصافي</th></tr></thead><tbody>${body}${foot}</tbody></table>`;
+        }
+        function srTableProducts(invs, rets) {
+            const g = {};
+            invs.forEach(i => (i.items || []).forEach(it => { const k = it.productCode || it.productName; (g[k] = g[k] || { name: it.productName, unit: it.unit, qb: 0, vb: 0, qr: 0, vr: 0 }); g[k].qb += Number(it.qty) || 0; g[k].vb += Number(it.total) || 0; }));
+            rets.forEach(r => (r.items || []).forEach(it => { const k = it.productCode || it.productName; (g[k] = g[k] || { name: it.productName, unit: it.unit, qb: 0, vb: 0, qr: 0, vr: 0 }); g[k].qr += Number(it.qty) || 0; g[k].vr += Number(it.total) || 0; }));
+            const arr = Object.keys(g).map(k => ({ ...g[k], nv: g[k].vb - g[k].vr, nq: g[k].qb - g[k].qr })).sort((a, b) => b.nv - a.nv);
+            if (!arr.length) return '<p style="padding:14px;color:var(--text-light);">مفيش بيانات بالفلتر ده</p>';
+            let qb = 0, qr = 0, vb = 0, vr = 0;
+            const body = arr.map(x => { qb += x.qb; qr += x.qr; vb += x.vb; vr += x.vr; return `<tr><td><b>${escapeHtml(x.name || '')}</b></td><td>${escapeHtml(x.unit || '')}</td><td>${srFmt(x.qb)}</td><td style="color:#A32D2D;">${x.qr ? srFmt(x.qr) : '—'}</td><td><b>${srFmt(x.nq)}</b></td><td>${srFmt(x.vb)}</td><td style="color:#A32D2D;">${x.vr ? srFmt(x.vr) : '—'}</td><td><b>${srFmt(x.nv)}</b></td></tr>`; }).join('');
+            const foot = `<tr style="background:var(--primary);color:#fff;font-weight:700;"><td colspan="2">الإجمالي</td><td>${srFmt(qb)}</td><td>${srFmt(qr)}</td><td>${srFmt(qb - qr)}</td><td>${srFmt(vb)}</td><td>${srFmt(vr)}</td><td>${srFmt(vb - vr)}</td></tr>`;
+            return `<table id="srInnerTable"><thead><tr><th>الصنف</th><th>الوحدة</th><th>كمية مباعة</th><th>كمية مرتجعة</th><th>صافي الكمية</th><th>قيمة قبل المرتجع</th><th>قيمة المرتجع</th><th>الصافي</th></tr></thead><tbody>${body}${foot}</tbody></table>`;
+        }
+        function srTableDelReps(invs, rets, invById) {
+            const g = {};
+            const key = code => code || '__none';
+            invs.forEach(i => { const k = key(i.deliveredByRepCode); (g[k] = g[k] || { name: i.deliveredByRepName || '', del: 0, ret: 0, count: 0 }); g[k].del += Number(i.grandTotal) || 0; g[k].count++; if (!g[k].name && i.deliveredByRepName) g[k].name = i.deliveredByRepName; });
+            rets.forEach(r => { const inv = invById[r.originalInvoiceId] || {}; const k = key(inv.deliveredByRepCode); (g[k] = g[k] || { name: inv.deliveredByRepName || '', del: 0, ret: 0, count: 0 }); g[k].ret += Number(r.grandTotal) || 0; if (!g[k].name && inv.deliveredByRepName) g[k].name = inv.deliveredByRepName; });
+            const arr = Object.keys(g).map(k => ({ k, ...g[k], net: g[k].del - g[k].ret, label: k === '__none' ? 'لسه ماتسلّمتش / بدون مندوب' : (g[k].name || repName(k)) })).sort((a, b) => b.del - a.del);
+            if (!arr.length) return '<p style="padding:14px;color:var(--text-light);">مفيش بيانات بالفلتر ده</p>';
+            let td = 0, tr = 0, tc = 0;
+            const body = arr.map(x => { td += x.del; tr += x.ret; tc += x.count; return `<tr><td><b>${escapeHtml(x.label)}</b></td><td>${x.count}</td><td>${srFmt(x.del)}</td><td style="color:#A32D2D;">${x.ret ? srFmt(x.ret) : '—'}</td><td><b>${srFmt(x.net)}</b></td></tr>`; }).join('');
+            const foot = `<tr style="background:var(--primary);color:#fff;font-weight:700;"><td>الإجمالي</td><td>${tc}</td><td>${srFmt(td)}</td><td>${srFmt(tr)}</td><td>${srFmt(td - tr)}</td></tr>`;
+            return `<table id="srInnerTable"><thead><tr><th>مندوب التسليم</th><th>عدد الفواتير</th><th>سلّم بكام</th><th>المرتجع</th><th>الصافي</th></tr></thead><tbody>${body}${foot}</tbody></table>`;
+        }
+        function srTabLabel() { return { invoices: 'الفواتير', customers: 'بالعملاء', products: 'بالمنتجات', delreps: 'مناديب_التسليم' }[srState.tab] || 'المبيعات'; }
+        function srExport() {
+            if (!document.getElementById('srInnerTable')) { showToast('مفيش بيانات للتصدير', 'error'); return; }
+            const f = document.getElementById('srFrom').value, t = document.getElementById('srTo').value;
+            exportTableToExcel('srInnerTable', 'تقرير_المبيعات_' + srTabLabel() + '_' + f + '_' + t);
+        }
+        function srPrint() {
+            const tbl = document.getElementById('srInnerTable');
+            if (!tbl) { showToast('مفيش بيانات للطباعة', 'error'); return; }
+            const f = document.getElementById('srFrom').value, t = document.getElementById('srTo').value;
+            const rep = document.getElementById('srRep'); const del = document.getElementById('srDelRep');
+            const repTxt = rep.value ? ' · مندوب البيع: ' + rep.options[rep.selectedIndex].text : '';
+            const delTxt = del.value ? ' · مندوب التسليم: ' + del.options[del.selectedIndex].text : '';
+            const title = 'تقرير المبيعات — ' + ({ invoices: 'الفواتير', customers: 'حسب العميل', products: 'حسب المنتج', delreps: 'مناديب التسليم' }[srState.tab] || '');
+            const html = `<div style="font-family:Tajawal,Arial,sans-serif;direction:rtl;color:#000;"><h2 style="margin:0 0 4px;">${title}</h2><div style="font-size:13px;margin-bottom:10px;">من ${f} لـ ${t}${repTxt}${delTxt}</div><style>table{width:100%;border-collapse:collapse;font-size:12.5px;}th,td{border:1px solid #999;padding:6px 8px;text-align:center;}thead th{background:#1b5e20;color:#fff;}</style>${tbl.outerHTML}<div style="margin-top:10px;font-size:9.5px;color:#333;text-align:left;">اتطبع من نظام المعلم · ${new Date().toLocaleString('ar-EG')}</div></div>`;
+            printHtml(html, title);
         }
 
         function renderSalesSummary() {
