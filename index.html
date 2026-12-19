@@ -1681,6 +1681,7 @@
                     <span id="ordersBulkCount" style="font-weight:700;"></span>
                     <button class="btn btn-sm btn-success" onclick="bulkFulfillSelected()"><i class="fas fa-truck"></i> تجهيز المحدد (خروج للتسليم)</button>
                     <button class="btn btn-sm btn-primary" onclick="bulkDeliverSelected()"><i class="fas fa-check-double"></i> تسليم المحدد</button>
+                    <button class="btn btn-sm btn-secondary" onclick="bulkBackToPreparing()"><i class="fas fa-undo"></i> رجوع المحدد لقيد التجهيز</button>
                     <button class="btn btn-sm btn-info" onclick="bulkAssignDeliveryRep()"><i class="fas fa-user-tag"></i> تحديد مندوب التسليم للمحدد</button>
                     <button class="btn btn-sm btn-secondary" onclick="clearBulkSelection()">إلغاء التحديد</button>
                 </div>
@@ -5005,6 +5006,7 @@
                          <div class="row-actions-menu">
                            <button class="success" onclick="fulfillOrder('${o.id}')"><i class="fas fa-check-double"></i> تم التسليم</button>
                            <button onclick="openDeliveryAssignModal('${o.id}')"><i class="fas fa-user-edit"></i> تغيير مندوب التسليم</button>
+                           <button onclick="backToPreparing('${o.id}')"><i class="fas fa-step-backward"></i> رجوع لقيد التجهيز</button>
                            <button class="danger" onclick="returnOrder('${o.id}')"><i class="fas fa-undo"></i> فشل التسليم / مرتجع</button>
                          </div>
                        </div>`;
@@ -6207,6 +6209,45 @@
                     return true;
                 })
                 .catch(function(err) { console.error(err); if (!opts.silent) showToast('تعذر تحديث حالة الطلب', 'error'); return false; });
+        }
+
+        // (2026-12-19) خطوة لورا: "خرج للتسليم" ← "قيد التجهيز". مجرد تغيير حالة (لا فاتورة ولا مخزون — دول بيحصلوا عند "تم التسليم")،
+        // ومن غير إشعار للعميل. بيتأكد من السحابة إن الطلب لسه "خرج للتسليم" عشان مايرجّعش طلب اتسلّم من جهاز تاني.
+        function backToPreparingCore(orderId) {
+            if (!db) return Promise.resolve(false);
+            const ref = db.collection('customerOrders').doc(orderId);
+            return db.runTransaction(t => t.get(ref).then(snap => {
+                if (!snap.exists || snap.data().status !== 'ready') return false;
+                t.update(ref, { status: 'preparing', backToPrepAt: Date.now(), backToPrepBy: (currentUser && (currentUser.fullName || currentUser.username)) || DEVICE_ID });
+                return true;
+            })).then(ok => {
+                if (ok) { const o = customerOrders.find(x => x.id === orderId); if (o) o.status = 'preparing'; }
+                return ok;
+            }).catch(e => { console.error(e); return false; });
+        }
+        function afterBackToPrep(n) {
+            try { localStorage.setItem('customerOrders', JSON.stringify(customerOrders)); } catch (e) {}
+            renderCustomerOrders(); updatePendingOrdersBadge();
+            try { logAction('رجوع طلب لقيد التجهيز', n + ' طلب رجع من "خرج للتسليم" لـ"قيد التجهيز"'); } catch (e) {}
+        }
+        function backToPreparing(orderId) {
+            if (!confirm('ترجّع الطلب ده لـ"قيد التجهيز"؟\n(مفيش أي تأثير على المخزن أو الفواتير، ومش هيتبعت للعميل إشعار)')) return;
+            backToPreparingCore(orderId).then(ok => {
+                if (ok) { afterBackToPrep(1); showToast('الطلب رجع لقيد التجهيز'); }
+                else showToast('الطلب مش في "خرج للتسليم" (يمكن اتسلّم أو اتغيّر من جهاز تاني)', 'error');
+            });
+        }
+        function bulkBackToPreparing() {
+            const ids = Array.from(selectedBulkOrderIds).filter(id => { const o = customerOrders.find(x => x.id === id); return o && o.status === 'ready'; });
+            const skipped = selectedBulkOrderIds.size - ids.length;
+            if (!ids.length) { showToast('مفيش طلبات "خرج للتسليم" في اللي حددته', 'warning'); return; }
+            if (!confirm('ترجّع ' + ids.length + ' طلب لـ"قيد التجهيز"؟' + (skipped ? '\n(' + skipped + ' طلب مش "خرج للتسليم" هيتسابوا زي ما هم)' : '') + '\n(مفيش أي تأثير على المخزن أو الفواتير)')) return;
+            let ok = 0, fail = 0;
+            ids.reduce((ch, id) => ch.then(() => backToPreparingCore(id).then(r => { r ? ok++ : fail++; })), Promise.resolve()).then(() => {
+                afterBackToPrep(ok);
+                showToast('رجع ' + ok + ' طلب لقيد التجهيز' + (fail ? ' — وفشل ' + fail : '') + (skipped ? ' — واتساب ' + skipped + ' مش خارج للتسليم' : ''), fail ? 'warning' : 'success', 5000);
+                clearBulkSelection();
+            });
         }
 
         // لو المندوب فشل يسلّم الطلب (العميل مش موجود/رفض الاستلام)، الطلب يتحول "مرتجع": البضاعة
