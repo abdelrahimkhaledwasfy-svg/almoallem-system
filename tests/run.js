@@ -86,6 +86,21 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     await p.evaluate(() => { sysHealthOpen = true; renderSysHealth(); }); await p.waitForTimeout(400);
     try { await p.evaluate(() => { const b = document.getElementById('sysHealthCard'); document.body.appendChild(b); b.style.cssText += ';position:fixed;top:10px;left:10px;right:10px;z-index:999999;background:#fff7e6;'; }); await p.locator('#sysHealthCard').screenshot({ path: path.join(__dirname, 'health.png') }); } catch (e) {}
   });
+  await test('فاتورة الشراء: سعر البيع بالوحدتين ظاهر، بيقلب أحمر تحت 1.5%، وبيتسجّل لو اتغيّر', async () => {
+    const r = await p.evaluate(() => {
+      products.push({ code: 'TSP1', name: 'صنف اختبار', unit: 'كرتونة', price: 100, cost: 90, secondaryUnit: { name: 'علبة', factor: 10, price: 10.5 } });
+      const tb = document.getElementById('purchaseItemsBody'); tb.innerHTML = ''; addPurchaseRow();
+      const row = tb.lastElementChild, sel = row.querySelector('select');
+      const o = document.createElement('option'); o.value = 'TSP1'; o.dataset.unit = 'كرتونة'; o.dataset.cost = '90'; o.textContent = 'صنف اختبار'; sel.appendChild(o); sel.value = 'TSP1'; updatePurchaseRow(sel);
+      const cost = row.querySelector('.cost-field'), mi = row.querySelector('.sp-main'), si = row.querySelector('.sp-sec');
+      cost.value = 99.5; calculatePurchaseRow(cost);
+      const red1 = checkPurchaseSalePrice(row), secShown = !!si && si.value === '10.5';
+      mi.value = 110; si.value = 11.5; const red2 = checkPurchaseSalePrice(row);
+      return { secShown, red1, red2, hint: row.querySelector('.sp-hint').textContent, m: spMargin(110, 99.5).toFixed(1) };
+    });
+    assert(r.secShown, 'سعر الوحدة التانية مش ظاهر'); assert(r.red1 === true, 'المفروض أحمر (ربح 0.5%)'); assert(r.red2 === false, 'المفروض مش أحمر بعد التعديل ' + JSON.stringify(r));
+    assert(/ربح 10\.6%/.test(r.hint), 'نسبة الربح غلط: ' + r.hint);
+  });
   await test('مفيش أخطاء ظهرت أثناء الاختبارات', async () => { assert(!p.__errs.length, p.__errs.join(' | ')); });
   await browser.close();
 

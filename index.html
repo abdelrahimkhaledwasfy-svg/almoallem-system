@@ -860,7 +860,7 @@
                 </div>
                 <div class="invoice-table-scroll">
                 <table class="invoice-items-table">
-                    <thead><tr><th style="width:50px">م</th><th>اسم الصنف</th><th style="width:100px">الوحدة</th><th style="width:100px">الكمية</th><th style="width:120px">سعر التكلفة</th><th style="width:140px">الصلاحية</th><th style="width:120px">الإجمالي</th><th style="width:50px"></th></tr></thead>
+                    <thead><tr><th style="width:50px">م</th><th>اسم الصنف</th><th style="width:100px">الوحدة</th><th style="width:100px">الكمية</th><th style="width:120px">سعر التكلفة</th><th class="no-print" style="width:170px">سعر البيع</th><th style="width:140px">الصلاحية</th><th style="width:120px">الإجمالي</th><th style="width:50px"></th></tr></thead>
                     <tbody id="purchaseItemsBody"></tbody>
                 </table>
                 </div>
@@ -2911,7 +2911,7 @@
             <div class="modal-body">
                 <input type="hidden" id="purchaseReviewId">
                 <div id="purchaseReviewInfo" style="font-size:13px;line-height:1.9;margin-bottom:10px;"></div>
-                <div class="table-container"><table><thead><tr><th>الصنف</th><th>الوحدة</th><th>الكمية</th><th>سعر الشراء</th><th>الإجمالي</th></tr></thead><tbody id="purchaseReviewItems"></tbody></table></div>
+                <div class="table-container"><table><thead><tr><th>الصنف</th><th>الوحدة</th><th>الكمية</th><th>سعر الشراء</th><th>سعر البيع</th><th>الإجمالي</th></tr></thead><tbody id="purchaseReviewItems"></tbody></table></div>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:15px;"><span class="sv-muted">لو فيه سعر غلط صلحه هنا. الكميات بيصلحها أمين المخزن.</span><strong>الإجمالي: <span id="purchaseReviewTotal">0</span> ج.م</strong></div>
                 <div class="form-group" style="margin-top:12px;"><label class="form-label">ملاحظة / سبب الرجوع</label><input type="text" class="form-control" id="purchaseReviewNote" placeholder="مطلوب لو هترجّعها أو تلغيها"></div>
                 <div id="purchaseReviewSelfNote" style="display:none;color:var(--danger);font-size:13px;margin-top:6px;"><i class="fas fa-lock"></i> مينفعش تعتمد فاتورة إنت اللي عاملها. لازم محاسب تاني أو المدير.</div>
@@ -13182,7 +13182,7 @@
                 if (!sel || !sel.value) return null;
                 return isSale
                     ? { code: sel.value, unit: (r.querySelector('.unit-field') || {}).value || '', qty: r.querySelector('.qty-field').value }
-                    : { code: sel.value, qty: r.querySelector('.qty-field').value, cost: r.querySelector('.cost-field').value, expiry: (r.querySelector('.expiry-field') || {}).value || '' };
+                    : { code: sel.value, qty: r.querySelector('.qty-field').value, cost: r.querySelector('.cost-field').value, expiry: (r.querySelector('.expiry-field') || {}).value || '', sp: (r.querySelector('.sp-main') || {}).value || '', sps: (r.querySelector('.sp-sec') || {}).value || '' };
             }).filter(Boolean);
             if (!rows.length) return null;
             const v = id => (document.getElementById(id) || {}).value || '';
@@ -13250,6 +13250,7 @@
                     row.querySelector('.qty-field').value = r.qty;
                     row.querySelector('.cost-field').value = r.cost;
                     if (r.expiry && row.querySelector('.expiry-field')) row.querySelector('.expiry-field').value = r.expiry;
+                    if (r.sp || r.sps) fillPurchaseSalePrice(row, r.code, { main: r.sp, sec: r.sps });
                     calculatePurchaseRow(row.querySelector('.qty-field'));
                 }
             });
@@ -14225,12 +14226,21 @@
                 (d.attachmentUrl ? `<br><a href="${escapeHtml(d.attachmentUrl)}" target="_blank" class="btn btn-info btn-sm" style="margin-top:6px;"><i class="fas fa-image"></i> افتح صورة فاتورة المورد</a>` : '<br><span style="color:var(--text-light);">مفيش صورة لفاتورة المورد</span>') +
                 ((d.history || []).length > 1 ? `<div style="font-size:12px;color:var(--text-light);margin-top:4px;">${(d.history || []).map(h => escapeHtml(h.action + ' — ' + h.by)).join(' ← ')}</div>` : '');
             document.getElementById('purchaseReviewItems').innerHTML = (d.items || []).map((it, k) =>
-                `<tr><td>${escapeHtml(it.productName || it.productCode)}${it.expiryDate ? `<div style="font-size:11px;color:var(--text-light);">صلاحية: ${new Date(it.expiryDate).toLocaleDateString('ar-EG')}</div>` : ''}</td><td>${escapeHtml(it.unit || '')}</td><td>${it.qty}</td><td><input type="number" class="form-control pr-cost" data-k="${k}" min="0" step="any" value="${it.cost}" style="width:110px;" oninput="recalcPurchaseReview()"></td><td class="pr-total">${Number(it.total || 0).toFixed(2)}</td></tr>`).join('');
+                `<tr><td>${escapeHtml(it.productName || it.productCode)}${it.expiryDate ? `<div style="font-size:11px;color:var(--text-light);">صلاحية: ${new Date(it.expiryDate).toLocaleDateString('ar-EG')}</div>` : ''}</td><td>${escapeHtml(it.unit || '')}</td><td>${it.qty}</td><td><input type="number" class="form-control pr-cost" data-k="${k}" min="0" step="any" value="${it.cost}" style="width:110px;" oninput="recalcPurchaseReview()"></td><td>${prSalePriceCell(it)}</td><td class="pr-total">${Number(it.total || 0).toFixed(2)}</td></tr>`).join('');
             recalcPurchaseReview();
             const self = isOwnPurchaseDraft(d) && pdRole() !== 'admin';
             document.getElementById('purchaseReviewSelfNote').style.display = self ? 'block' : 'none';
             document.getElementById('purchaseApproveBtn').disabled = self;
             openModal('purchaseReviewModal');
+        }
+        // خانة سعر البيع في مراجعة الفاتورة: السعر المقترح (لو اتغيّر) أو الحالي، وتقدر تعدّله قبل الاعتماد
+        function prSalePriceCell(it) {
+            const p = products.find(x => x.code === it.productCode); if (!p) return '-';
+            const su = p.secondaryUnit && Number(p.secondaryUnit.factor) > 0 ? p.secondaryUnit : null;
+            const chg = (o, n) => n ? `<div style="font-size:10.5px;color:#b9770e;">مقترح — كان ${o}</div>` : '';
+            return `<div style="display:flex;align-items:center;gap:4px;"><input type="number" class="form-control pr-price" min="0" step="any" value="${it.newPrice || p.price || ''}" style="width:95px;" oninput="recalcPurchaseReview()"><span style="font-size:11px;">${escapeHtml(p.unit || '')}</span></div>${chg(p.price, it.newPrice)}` +
+                (su ? `<div style="display:flex;align-items:center;gap:4px;margin-top:4px;"><input type="number" class="form-control pr-sec" min="0" step="any" value="${it.newSecPrice || su.price || ''}" style="width:95px;" oninput="recalcPurchaseReview()"><span style="font-size:11px;">${escapeHtml(su.name)}</span></div>${chg(su.price, it.newSecPrice)}` : '') +
+                `<div class="pr-sp-hint" style="font-size:11px;line-height:1.6;"></div>`;
         }
         function recalcPurchaseReview() {
             const id = document.getElementById('purchaseReviewId').value;
@@ -14238,6 +14248,14 @@
             if (!d) return;
             let total = 0;
             document.querySelectorAll('#purchaseReviewItems tr').forEach((tr, k) => {
+                try {
+                    const c0 = parseFloat(tr.querySelector('.pr-cost').value) || 0, p = products.find(x => x.code === d.items[k].productCode);
+                    const su = p && p.secondaryUnit && Number(p.secondaryUnit.factor) > 0 ? p.secondaryUnit : null, parts = [];
+                    const pi = tr.querySelector('.pr-price'), si = tr.querySelector('.pr-sec');
+                    if (pi && p) { const m = spMargin(pi.value, c0); spPaint(pi, m); parts.push(spHintText(m, p.unit || 'الوحدة')); }
+                    if (si && su) { const m = spMargin(si.value, c0 / Number(su.factor)); spPaint(si, m); parts.push(spHintText(m, su.name)); }
+                    const h = tr.querySelector('.pr-sp-hint'); if (h) h.innerHTML = parts.filter(Boolean).join('<br>');
+                } catch (e) {}
                 const cost = parseFloat(tr.querySelector('.pr-cost').value) || 0;
                 const t = cost * (Number(d.items[k].qty) || 0);
                 tr.querySelector('.pr-total').textContent = t.toFixed(2);
@@ -14255,6 +14273,25 @@
             if (isOwnPurchaseDraft(d) && pdRole() !== 'admin') { showToast('مينفعش تعتمد فاتورة إنت اللي عاملها', 'error'); return; }
             const costs = Array.from(document.querySelectorAll('#purchaseReviewItems .pr-cost')).map(inp => parseFloat(inp.value));
             if (costs.some(c => isNaN(c) || c < 0)) { showToast('فيه سعر مش مظبوط', 'error'); return; }
+            // أسعار البيع: اللي اتغيّر عن سعر الصنف الحالي بيتطبّق بعد الاعتماد
+            const saleUpd = [];
+            let badSaleP = false; const lowSaleP = [];
+            Array.from(document.querySelectorAll('#purchaseReviewItems tr')).forEach((tr, k) => {
+                const it = d.items[k], p = products.find(x => x.code === (it && it.productCode)); if (!p) return;
+                const pi = tr.querySelector('.pr-price'), si = tr.querySelector('.pr-sec');
+                const np = pi ? parseFloat(pi.value) : NaN, ns = si ? parseFloat(si.value) : NaN;
+                if (pi && !(np > 0)) badSaleP = true;
+                if (si && si.value !== '' && !(ns > 0)) badSaleP = true;
+                const u = { code: p.code, name: p.name };
+                if (np > 0 && Math.abs(np - (Number(p.price) || 0)) > 1e-9) { u.price = np; u.oldPrice = Number(p.price) || 0; }
+                if (p.secondaryUnit && ns > 0 && Math.abs(ns - (Number(p.secondaryUnit.price) || 0)) > 1e-9) { u.sec = ns; u.oldSec = Number(p.secondaryUnit.price) || 0; }
+                if (u.price != null || u.sec != null) saleUpd.push(u);
+                const su = p.secondaryUnit && Number(p.secondaryUnit.factor) > 0 ? p.secondaryUnit : null;
+                const m1 = spMargin(np > 0 ? np : p.price, costs[k]), m2 = su ? spMargin(ns > 0 ? ns : su.price, costs[k] / Number(su.factor)) : null;
+                if ((m1 !== null && m1 < SALE_MARGIN_MIN) || (m2 !== null && m2 < SALE_MARGIN_MIN)) lowSaleP.push(p.name);
+            });
+            if (badSaleP) { showToast('سعر البيع لازم يكون أكبر من صفر', 'error'); return; }
+            if (lowSaleP.length && !confirm(`الأصناف دي سعر بيعها أقل من التكلفة أو ربحها أقل من ${SALE_MARGIN_MIN}%:\n\n• ${lowSaleP.join('\n• ')}\n\nتعتمد من غير ما تعدّل سعر البيع؟`)) return;
             const zero = costs.filter(c => c === 0).length;
             if (zero && !confirm(`فيه ${zero} صنف سعره صفر. تعتمد برضه؟`)) return;
             const priceChanges = [];
@@ -14280,11 +14317,27 @@
                 });
             }).then(function() {
                 const inv = postApprovedPurchase(Object.assign({}, d, { items, grandTotal }), me, priceChanges, purchaseNo);
+                try { applyPurchaseSalePrices(saleUpd, inv.number); } catch (e) { console.error('sale price update', e); showToast('الفاتورة اتعتمدت بس تحديث أسعار البيع فشل — عدّلها من الأصناف', 'error'); }
                 ref.update({ approvedInvoiceNumber: inv.number, approvedInvoiceId: inv.id }).catch(() => {});
                 closeModal('purchaseReviewModal');
                 showToast(`اتعتمدت فاتورة الشراء #${inv.number} والمخزون زاد`);
             }).catch(function(e) { console.error(e); showToast(e.message || 'تعذر الاعتماد', 'error'); })
               .then(function() { btn.disabled = false; });
+        }
+
+        function applyPurchaseSalePrices(upd, invNo) {
+            if (!upd || !upd.length) return;
+            const lines = [];
+            upd.forEach(u => {
+                const p = products.find(x => x.code === u.code); if (!p) return;
+                if (u.price != null) { p.price = u.price; lines.push(`${p.name}: ${u.oldPrice} ← ${u.price}`); }
+                if (u.sec != null && p.secondaryUnit) { p.secondaryUnit = Object.assign({}, p.secondaryUnit, { price: u.sec }); lines.push(`${p.name} (${p.secondaryUnit.name}): ${u.oldSec} ← ${u.sec}`); }
+            });
+            if (!lines.length) return;
+            localStorage.setItem('products', JSON.stringify(products));
+            logAction('تعديل سعر بيع من فاتورة شراء', `فاتورة شراء #${invNo} — ` + lines.join('، '));
+            try { renderProducts(); updateInvoiceDropdowns(); } catch (e) {}
+            showToast(`اتحدّث سعر البيع لـ ${upd.length} صنف`);
         }
 
         // نفس اللي كانت الفاتورة بتعمله زمان وقت الحفظ، بس دلوقتي بيحصل وقت الاعتماد
@@ -14363,6 +14416,7 @@
                 row.querySelector('.qty-field').value = it.qty;
                 row.querySelector('.cost-field').value = it.cost;
                 if (it.expiryDate && row.querySelector('.expiry-field')) row.querySelector('.expiry-field').value = it.expiryDate;
+                if (it.newPrice || it.newSecPrice) fillPurchaseSalePrice(row, it.productCode, { main: it.newPrice, sec: it.newSecPrice });
                 calculatePurchaseRow(row.querySelector('.qty-field'));
             });
             if (!tbody.children.length) addPurchaseRow();
@@ -16555,6 +16609,7 @@
                 <td><input type="text" class="form-control unit-field" readonly style="background:#f8f9fa"></td>
                 <td><input type="number" class="form-control qty-field" value="1" min="1" onchange="calculatePurchaseRow(this)"></td>
                 <td><input type="number" class="form-control cost-field" min="0" step="any" onchange="calculatePurchaseRow(this)"><div class="cost-hint" style="font-size:11px;color:var(--text-light);margin-top:3px;"></div></td>
+                <td class="sp-cell no-print"></td>
                 <td><input type="date" class="form-control expiry-field" title="تاريخ انتهاء الصلاحية (اختياري)"></td>
                 <td><input type="number" class="form-control total-field" readonly style="background:#f8f9fa;font-weight:700;color:var(--teal)"></td>
                 <td><button class="btn btn-danger btn-icon btn-sm btn-delete-row" onclick="removePurchaseRow(this)"><i class="fas fa-times"></i></button></td>`;
@@ -16577,7 +16632,51 @@
                 costField.value = option.dataset.cost || 0;
                 if (hint) hint.textContent = 'سعر التكلفة المسجل';
             }
+            fillPurchaseSalePrice(row, option.value);
             calculatePurchaseRow(row.querySelector('.qty-field'));
+        }
+
+        // ---------- (2026-12-29) سعر البيع في فاتورة الشراء ----------
+        // سعر البيع الحالي (بالوحدتين لو فيه وحدة تانية) ظاهر جنب التكلفة ويتعدّل من نفس المكان.
+        // الخانة بتقلب أحمر لو الربح أقل من 1.5% (أو خسارة). التغيير بيتطبّق على الصنف لما المدير يعتمد الفاتورة.
+        const SALE_MARGIN_MIN = 1.5;
+        function spMargin(price, cost) { price = Number(price); cost = Number(cost); if (!(cost > 0) || !(price > 0)) return null; return (price - cost) / cost * 100; }
+        function spIsAdmin() { return !!currentUser && String(currentUser.role || '').toLowerCase() === 'admin'; }
+        function spPaint(inp, m) {
+            const bad = m !== null && m < SALE_MARGIN_MIN;
+            inp.style.borderColor = bad ? '#e74c3c' : ''; inp.style.background = bad ? 'rgba(231,76,60,0.08)' : '';
+            return bad;
+        }
+        function spHintText(m, unitLabel) {
+            if (m === null) return '';
+            const bad = m < SALE_MARGIN_MIN;
+            if (!spIsAdmin()) return bad ? `<span style="color:#c0392b;font-weight:700;">⚠️ ${unitLabel}: ${m < 0 ? 'أقل من التكلفة' : 'قريب جدًا من التكلفة'}</span>` : '';
+            return `<span style="color:${bad ? '#c0392b' : '#1e8449'};font-weight:700;">${unitLabel}: ${m < 0 ? 'خسارة' : 'ربح'} ${Math.abs(m).toFixed(1)}%</span>`;
+        }
+        function fillPurchaseSalePrice(row, code, preset) {
+            const cell = row.querySelector('.sp-cell'); if (!cell) return;
+            const p = products.find(x => x.code === code); if (!p) { cell.innerHTML = ''; return; }
+            const su = p.secondaryUnit && Number(p.secondaryUnit.factor) > 0 ? p.secondaryUnit : null;
+            const mv = preset && preset.main != null && preset.main !== '' ? preset.main : (p.price || '');
+            const sv = su ? (preset && preset.sec != null && preset.sec !== '' ? preset.sec : (su.price || '')) : '';
+            cell.innerHTML = `<div style="display:flex;align-items:center;gap:4px;"><input type="number" class="form-control sp-main" min="0" step="any" value="${mv}" title="سعر البيع بالـ${escapeHtml(p.unit || 'وحدة')}" oninput="checkPurchaseSalePrice(this.closest('tr'))" style="min-width:80px;"><span style="font-size:11px;white-space:nowrap;">${escapeHtml(p.unit || '')}</span></div>` +
+                (su ? `<div style="display:flex;align-items:center;gap:4px;margin-top:4px;"><input type="number" class="form-control sp-sec" min="0" step="any" value="${sv}" title="سعر البيع بالـ${escapeHtml(su.name)}" oninput="checkPurchaseSalePrice(this.closest('tr'))" style="min-width:80px;"><span style="font-size:11px;white-space:nowrap;">${escapeHtml(su.name)}</span></div>` : '') +
+                `<div class="sp-hint" style="font-size:11px;margin-top:3px;line-height:1.6;"></div>`;
+            checkPurchaseSalePrice(row);
+        }
+        // بيرجّع true لو فيه سعر بيع ربحه أقل من الحد
+        function checkPurchaseSalePrice(row) {
+            const sel = row.querySelector('select'), cell = row.querySelector('.sp-cell');
+            if (!sel || !sel.value || !cell) return false;
+            const p = products.find(x => x.code === sel.value); if (!p) return false;
+            const cost = parseFloat((row.querySelector('.cost-field') || {}).value) || 0;
+            const su = p.secondaryUnit && Number(p.secondaryUnit.factor) > 0 ? p.secondaryUnit : null;
+            const mi = cell.querySelector('.sp-main'), si = cell.querySelector('.sp-sec');
+            const parts = []; let bad = false;
+            if (mi) { const m = spMargin(mi.value, cost); bad = spPaint(mi, m) || bad; parts.push(spHintText(m, p.unit || 'الوحدة')); }
+            if (si && su) { const m = spMargin(si.value, cost / Number(su.factor)); bad = spPaint(si, m) || bad; parts.push(spHintText(m, su.name)); }
+            const h = cell.querySelector('.sp-hint'); if (h) h.innerHTML = parts.filter(Boolean).join('<br>');
+            return bad;
         }
 
         function calculatePurchaseRow(input) {
@@ -16585,6 +16684,7 @@
             const qty = parseFloat(row.querySelector('.qty-field').value) || 0;
             const cost = parseFloat(row.querySelector('.cost-field').value) || 0;
             row.querySelector('.total-field').value = (qty * cost).toFixed(2);
+            try { checkPurchaseSalePrice(row); } catch (e) {}
             calculatePurchaseGrandTotal();
         }
 
@@ -16609,7 +16709,7 @@
                 const dupInv = purchaseInvoices.find(inv => inv.supplierCode === supplierCode && normalizeArabicText(inv.supplierInvoice) === normalizeArabicText(supplierInvoiceNo));
                 if (dupInv && !confirm(`تنبيه: فاتورة المورد رقم "${supplierInvoiceNo}" اتسجلت قبل كده\nفي فاتورة الشراء #${dupInv.number} بتاريخ ${new Date(dupInv.date).toLocaleDateString('ar-EG')} بقيمة ${Number(dupInv.grandTotal || 0).toFixed(2)} ج.م\n\nلو سجلتها تاني المخزون هيتزود مرتين. متأكد إنك عايز تسجلها؟`)) return;
             }
-            const items = []; let hasItems = false; let badQty = false, badCost = false, zeroCost = 0;
+            const items = []; let hasItems = false; let badQty = false, badCost = false, zeroCost = 0, badSale = false; const lowSale = [];
             document.querySelectorAll('#purchaseItemsBody tr').forEach(row => {
                 const select = row.querySelector('select');
                 if (select.value) {
@@ -16620,13 +16720,23 @@
                     if (qty <= 0) badQty = true;
                     if (cost < 0) badCost = true; else if (cost === 0) zeroCost++;
                     const expiryEl = row.querySelector('.expiry-field');
-                    items.push({ productCode: select.value, productName: product.name, unit: row.querySelector('.unit-field').value,
-                        qty: qty, cost: cost, total: qty * cost, expiryDate: (expiryEl && expiryEl.value) || null });
+                    const it = { productCode: select.value, productName: product.name, unit: row.querySelector('.unit-field').value,
+                        qty: qty, cost: cost, total: qty * cost, expiryDate: (expiryEl && expiryEl.value) || null };
+                    // سعر البيع: بيتسجّل بس لو اتغيّر عن سعر الصنف الحالي (ويتطبّق وقت الاعتماد)
+                    const mi = row.querySelector('.sp-main'), si = row.querySelector('.sp-sec');
+                    const np = mi ? parseFloat(mi.value) : NaN, ns = si ? parseFloat(si.value) : NaN;
+                    if (np > 0 && Math.abs(np - (Number(product.price) || 0)) > 1e-9) { it.newPrice = np; it.oldPrice = Number(product.price) || 0; }
+                    if (product.secondaryUnit && ns > 0 && Math.abs(ns - (Number(product.secondaryUnit.price) || 0)) > 1e-9) { it.newSecPrice = ns; it.oldSecPrice = Number(product.secondaryUnit.price) || 0; }
+                    if (mi && mi.value !== '' && !(np > 0)) badSale = true;
+                    if (checkPurchaseSalePrice(row)) lowSale.push(product.name);
+                    items.push(it);
                 }
             });
             if (!hasItems) { showToast('الرجاء إضافة أصناف للفاتورة', 'error'); return; }
             if (badQty) { showToast('الكمية لازم تكون أكبر من صفر في كل الأصناف', 'error'); return; }
             if (badCost) { showToast('سعر الشراء مينفعش يكون بالسالب', 'error'); return; }
+            if (badSale) { showToast('سعر البيع لازم يكون أكبر من صفر', 'error'); return; }
+            if (lowSale.length && !confirm(`الأصناف دي سعر بيعها أقل من التكلفة أو ربحها أقل من ${SALE_MARGIN_MIN}%:\n\n• ${lowSale.join('\n• ')}\n\nمتأكد إنك عايز تكمل من غير ما تعدّل سعر البيع؟`)) return;
             if (zeroCost > 0 && !confirm(`فيه ${zeroCost} صنف سعر شرائه صفر. ده هيقلل متوسط التكلفة ويبوّظ حساب الأرباح.\n\nمتأكد إنك عايز تكمل؟`)) return;
 
             const paymentMethod = document.getElementById('purchasePaymentMethod').value;
