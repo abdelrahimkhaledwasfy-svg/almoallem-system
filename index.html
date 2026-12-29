@@ -12831,8 +12831,10 @@
             const notes = document.getElementById('treasuryOutNotes').value.trim();
             if (!party) { showToast('الرجاء اختيار الجهة', 'error'); return; }
             if (isNaN(amount) || amount <= 0) { showToast('الرجاء إدخال مبلغ صحيح', 'error'); return; }
-            const currentBalance = getTreasuryBalance();
-            if (amount > currentBalance) { showToast('المبلغ المطلوب أكبر من رصيد الخزنة الحالي!', 'error'); return; }
+            // (2026-12-29) المقارنة برصيد الحساب اللي هيتصرف منه (الخزنة أو البنك) مش بالإجمالي
+            const outAcc = (document.getElementById('treasuryOutAccount') || {}).value || 'cash';
+            const currentBalance = getTreasuryBalance(outAcc);
+            if (amount > currentBalance + 0.005) { showToast(`المبلغ أكبر من رصيد ${outAcc === 'bank' ? 'البنك' : 'الخزنة'} الحالي (${currentBalance.toFixed(2)} ج.م)`, 'error'); return; }
             if (type === 'دفع مورد' && suppliers.some(x => x.code === party)) {
                 const sb = getSupplierBalance(party);
                 if (amount > sb + 0.005 && !confirm(`المبلغ (${amount.toFixed(2)} ج.م) أكبر من اللي ليه عندنا (${Math.max(sb, 0).toFixed(2)} ج.م).\nكده هتبقى دافع له زيادة ${(amount - Math.max(sb, 0)).toFixed(2)} ج.م.\n\nتكمل؟`)) return;
@@ -16977,7 +16979,7 @@
             if (type === 'sale') {
                 const inv = invoices.find(i => i.id === id);
                 if (inv) {
-                    inv.items.forEach(item => {
+                    (inv.items || []).forEach(item => {
                         if (inventory[item.productCode]) {
                             // *** إصلاح 2026-09: نفس باگ حذف مرتجع البيع بالظبط - كان بيستخدم item.qty ***
                             // (بوحدة البيع، ممكن تكون "علبة" مثلاً) بدل item.stockDeductQty (بعد التحويل
@@ -17001,7 +17003,7 @@
             } else {
                 const inv = purchaseInvoices.find(i => i.id === id);
                 if (inv) {
-                    inv.items.forEach(item => {
+                    (inv.items || []).forEach(item => {
                         if (inventory[item.productCode]) {
                             inventory[item.productCode].qty -= item.qty;
                             addStockMovement(item.productCode, item.productName, 'out', -item.qty, inventory[item.productCode].qty, 'حذف فاتورة', 'خصم مخزون من حذف فاتورة شراء #' + inv.number, { reversesDocDate: inv.date || null });
@@ -17082,7 +17084,7 @@
                 const inv = invoices.find(i => i.id === editingInvoiceId);
                 if (!inv) return;
                 // استرجاع الكميات القديمة للمخزون أولاً (بوحدة الكرتونة الأساسية، حتى لو البيع كان بالقطاعي)
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     if (inventory[item.productCode]) {
                         const deductQty = item.stockDeductQty != null ? item.stockDeductQty : item.qty;
                         inventory[item.productCode].qty += deductQty;
@@ -17116,7 +17118,7 @@
             } else {
                 const inv = purchaseInvoices.find(i => i.id === editingInvoiceId);
                 if (!inv) return;
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     if (inventory[item.productCode]) {
                         inventory[item.productCode].qty -= item.qty;
                         addStockMovement(item.productCode, item.productName, 'out', -item.qty, inventory[item.productCode].qty, 'تعديل فاتورة', 'عكس مخزون قبل تعديل فاتورة شراء #' + inv.number, { reversesDocDate: inv.date || null });
@@ -18023,7 +18025,7 @@
 
             // Top selling products (by qty)
             const productTotals = {};
-            sales.forEach(inv => inv.items.forEach(item => {
+            sales.forEach(inv => (inv.items || []).forEach(item => {
                 if (!productTotals[item.productCode]) productTotals[item.productCode] = { name: item.productName, qty: 0, total: 0 };
                 productTotals[item.productCode].qty += item.qty;
                 productTotals[item.productCode].total += item.total;
@@ -18107,7 +18109,7 @@
                 totalCost += inv.totalCost || 0;
                 totalProfit += inv.totalProfit || 0;
 
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     const itemCost = item.cost || inventory[item.productCode]?.cost || products.find(p => p.code === item.productCode)?.cost || 0;
                     const deductQty = item.stockDeductQty != null ? item.stockDeductQty : item.qty;
                     // بنستخدم الربح المحفوظ في الصنف نفسه لو موجود (محسوب صح وقت البيع)، وإلا بنحسبه بنفس المنطق الصحيح
@@ -18332,7 +18334,7 @@
             const stats = {};
             let totalProfit = 0;
             invoices.forEach(inv => {
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     const itemCost = item.cost || inventory[item.productCode]?.cost || products.find(p => p.code === item.productCode)?.cost || 0;
                     const deductQty = item.stockDeductQty != null ? item.stockDeductQty : item.qty;
                     const itemProfit = item.profit != null ? item.profit : ((item.total != null ? item.total : item.price * item.qty) - (itemCost * deductQty));
@@ -18409,7 +18411,7 @@
             document.getElementById('dailyShipmentDate').textContent = 'بيانات يوم: ' + new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
             const summary = {};
             invoices.filter(inv => new Date(inv.date).toDateString() === todayStr).forEach(inv => {
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     if (!summary[item.productCode]) summary[item.productCode] = { name: item.productName, unit: item.unit, qty: 0, total: 0 };
                     summary[item.productCode].qty += item.qty;
                     summary[item.productCode].total += item.total;
@@ -18588,7 +18590,7 @@
         function renderSalesSummary() {
             const summary = {}; let totalSales = 0; let totalQty = 0;
             invoices.forEach(inv => {
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     if (!summary[item.productCode]) {
                         summary[item.productCode] = { name: item.productName, unit: item.unit, price: item.price, qty: 0, total: 0 };
                     }
@@ -18634,7 +18636,7 @@
 
             const purchaseSummary = {}; 
             purchaseInvoices.forEach(inv => {
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     if (!purchaseSummary[item.productCode]) {
                         purchaseSummary[item.productCode] = { name: item.productName, unit: item.unit, qty: 0, total: 0 };
                     }
@@ -18653,7 +18655,7 @@
             // تقرير المبيعات حسب القسم
             const categorySummary = {};
             invoices.forEach(inv => {
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     const prod = products.find(p => p.code === item.productCode);
                     const cat = (prod && prod.category) ? prod.category : 'بدون قسم';
                     if (!categorySummary[cat]) categorySummary[cat] = { qty: 0, total: 0, invoiceItemCount: 0 };
@@ -18813,7 +18815,7 @@
             const tbody = document.getElementById('topSellingReportTable');
             if (!tbody) return;
             const data = {};
-            invoices.forEach(inv => inv.items.forEach(item => {
+            invoices.forEach(inv => (inv.items || []).forEach(item => {
                 if (!data[item.productCode]) data[item.productCode] = { name: item.productName, unit: item.unit, qty: 0, total: 0 };
                 data[item.productCode].qty += item.qty; data[item.productCode].total += item.total;
             }));
@@ -18838,7 +18840,7 @@
             const tbody = document.getElementById('leastMovingReportTable');
             if (!tbody) return;
             const soldQty = {};
-            invoices.forEach(inv => inv.items.forEach(item => { soldQty[item.productCode] = (soldQty[item.productCode] || 0) + item.qty; }));
+            invoices.forEach(inv => (inv.items || []).forEach(item => { soldQty[item.productCode] = (soldQty[item.productCode] || 0) + item.qty; }));
             salesReturns.forEach(r => r.items.forEach(item => { soldQty[item.productCode] = (soldQty[item.productCode] || 0) - item.qty; }));
             const data = products.map(p => ({ name: p.name, unit: p.unit, qty: soldQty[p.code] || 0, stock: inventory[p.code] ? inventory[p.code].qty : 0 }));
             const sorted = data.sort((a, b) => a.qty - b.qty).slice(0, 15);
@@ -18944,7 +18946,7 @@
 
         function computeProductStats() {
             const stats = {};
-            invoices.forEach(inv => inv.items.forEach(item => {
+            invoices.forEach(inv => (inv.items || []).forEach(item => {
                 if (!stats[item.productCode]) stats[item.productCode] = { name: item.productName, unit: item.unit, qty: 0, sales: 0, cost: 0, profit: 0, price: item.price, lastSaleDate: inv.date };
                 const deductQty = item.stockDeductQty != null ? item.stockDeductQty : item.qty;
                 stats[item.productCode].qty += item.qty;
@@ -19483,7 +19485,7 @@
         function renderTopProducts() {
             const summary = {};
             invoices.forEach(inv => {
-                inv.items.forEach(item => {
+                (inv.items || []).forEach(item => {
                     if (!summary[item.productCode]) summary[item.productCode] = { name: item.productName, qty: 0, total: 0 };
                     summary[item.productCode].qty += item.qty;
                     summary[item.productCode].total += item.total;

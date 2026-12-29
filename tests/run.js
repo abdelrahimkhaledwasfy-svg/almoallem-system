@@ -124,6 +124,22 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     assert(r.sel === 'SUPX' && r.a === '12500', 'المورد/المبلغ مش متحطين: ' + JSON.stringify(r));
     assert(/12,500\.00/.test(r.t1) && /7,500\.00/.test(r.t2), 'الرصيد غلط: ' + r.t1 + ' | ' + r.t2);
   });
+  await test('لوحة التحكم مش بتقف لو فيه فاتورة من غير أصناف', async () => {
+    const e = await p.evaluate(() => { const o = invoices; invoices = [{ id: 'X1', type: 'sale', grandTotal: 10, date: new Date().toISOString() }]; let err = ''; try { updateDashboardStats(); } catch (x) { err = x.message; } invoices = o; return err; });
+    assert(!e, e);
+  });
+  await test('سند الصرف: بيقارن برصيد الحساب المختار (خزنة/بنك) مش الإجمالي', async () => {
+    const r = await p.evaluate(() => {
+      const o = treasury; treasury = [{ id: 1, type: 'in', amount: 100, account: 'cash', date: new Date().toISOString() }, { id: 2, type: 'in', amount: 5000, account: 'bank', date: new Date().toISOString() }];
+      const toasts = []; const ot = window.showToast; window.showToast = (m) => toasts.push(m);
+      openTreasuryOutModal(); const sel = document.getElementById('treasuryOutParty'); sel.value = 'أخرى';
+      document.getElementById('treasuryOutType').value = 'مصروفات'; document.getElementById('treasuryOutAccount').value = 'cash'; document.getElementById('treasuryOutAmount').value = 500;
+      const n0 = treasury.length; saveTreasuryOut(); const cashBlocked = treasury.length === n0;
+      window.showToast = ot; treasury = o; closeModal('treasuryOutModal');
+      return { cashBlocked, toasts };
+    });
+    assert(r.cashBlocked, 'اتصرف 500 كاش والخزنة فيها 100 بس: ' + JSON.stringify(r.toasts));
+  });
   await test('مفيش أخطاء ظهرت أثناء الاختبارات', async () => { assert(!p.__errs.length, p.__errs.join(' | ')); });
   await browser.close();
 
