@@ -1380,6 +1380,7 @@
                         <tbody id="expensesTable"></tbody>
                     </table>
                 </div>
+                <div id="salaryByEmp" style="margin-top:16px;"></div>
             </div>
 
             <div class="card" id="expenseSummaryCard" style="display:none;">
@@ -3056,7 +3057,11 @@
         <div class="modal">
             <div class="modal-header"><h3 class="modal-title"><i class="fas fa-wallet" style="color:#e67e22;"></i> تسجيل مصروف</h3><button class="modal-close" onclick="closeModal('expenseModal')">&times;</button></div>
             <div class="modal-body">
-                <div class="form-group"><label class="form-label">نوع المصروف</label><select class="form-control" id="expenseType"><option value="نقل">نقل ومواصلات</option><option value="رواتب">رواتب</option><option value="إيجار">إيجار</option><option value="صيانة">صيانة</option><option value="فواتير">فواتير</option><option value="أخرى">أخرى</option></select></div>
+                <div class="form-group"><label class="form-label">نوع المصروف</label><select class="form-control" id="expenseType" onchange="toggleExpenseEmp()"><option value="نقل">نقل ومواصلات</option><option value="رواتب">رواتب</option><option value="إيجار">إيجار</option><option value="صيانة">صيانة</option><option value="فواتير">فواتير</option><option value="أخرى">أخرى</option></select></div>
+                <div id="expenseEmpWrap" style="display:none;background:rgba(52,152,219,0.06);border:1px solid rgba(52,152,219,0.25);border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+                    <div class="form-group" style="margin-bottom:8px;"><label class="form-label">اسم الموظف</label><input type="text" class="form-control" id="expenseEmployee" list="expenseEmpList" placeholder="اختار من القايمة أو اكتب اسم جديد" autocomplete="off"><datalist id="expenseEmpList"></datalist></div>
+                    <div class="form-group" style="margin-bottom:0;"><label class="form-label">النوع</label><select class="form-control" id="expenseSalaryKind"><option value="سلفة">سلفة (من المرتب)</option><option value="مرتب">مرتب آخر الشهر</option></select></div>
+                </div>
                 <div class="form-group"><label class="form-label">المبلغ</label><input type="number" class="form-control" id="expenseAmount" placeholder="0.00"></div>
                 <div class="form-group"><label class="form-label">مركز التكلفة</label><select class="form-control" id="expenseCostCenter"><option value="عام">عام</option><option value="مبيعات">مبيعات</option><option value="مخزون">مخزون</option><option value="إدارة">إدارة</option></select></div>
                 <div class="form-group"><label class="form-label">الوصف</label><input type="text" class="form-control" id="expenseDescription" placeholder="وصف المصروف..."></div>
@@ -12569,9 +12574,26 @@
             renderExpenses();
         }
 
+        // (2026-12-29) الرواتب باسم الموظف: سلفة (جزء من المرتب اتصرف بدري) أو مرتب آخر الشهر — الاتنين تحت بند "رواتب"
+        function expenseEmpNames() {
+            const set = new Set();
+            (salesmen || []).forEach(x => { if (x && x.name && (!x.status || x.status === 'نشط')) set.add(String(x.name).trim()); });
+            (users || []).forEach(u => { const n = u && (u.fullName || u.name); if (n) set.add(String(n).trim()); });
+            (expenses || []).forEach(e => { if (e && e.employee) set.add(String(e.employee).trim()); });
+            return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar'));
+        }
+        function toggleExpenseEmp() {
+            const w = document.getElementById('expenseEmpWrap'); if (!w) return;
+            const on = document.getElementById('expenseType').value === 'رواتب';
+            w.style.display = on ? '' : 'none';
+            if (on) document.getElementById('expenseEmpList').innerHTML = expenseEmpNames().map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+        }
         function openExpenseModal(expense = null) {
             editingExpense = expense;
             document.getElementById('expenseType').value = expense ? expense.type : 'نقل';
+            document.getElementById('expenseEmployee').value = expense ? (expense.employee || '') : '';
+            document.getElementById('expenseSalaryKind').value = expense && expense.salaryKind === 'مرتب' ? 'مرتب' : 'سلفة';
+            toggleExpenseEmp();
             document.getElementById('expenseAmount').value = expense ? expense.amount : '';
             document.getElementById('expenseCostCenter').value = expense ? (expense.costCenter || 'عام') : 'عام';
             document.getElementById('expenseDescription').value = expense ? expense.description : '';
@@ -12587,12 +12609,18 @@
             const date = document.getElementById('expenseDate').value;
             if (isNaN(amount) || amount <= 0) { showToast('الرجاء إدخال مبلغ صحيح', 'error'); return; }
             if (!date) { showToast('الرجاء اختيار التاريخ', 'error'); return; }
+            const isSal = type === 'رواتب';
+            const employee = isSal ? document.getElementById('expenseEmployee').value.trim().replace(/\s+/g, ' ') : '';
+            const salaryKind = isSal ? document.getElementById('expenseSalaryKind').value : '';
+            if (isSal && !employee) { showToast('اكتب اسم الموظف', 'error'); return; }
+            const empExtra = isSal ? { employee, salaryKind } : { employee: null, salaryKind: null };
+            const empLabel = isSal ? `${salaryKind === 'مرتب' ? 'مرتب' : 'سلفة'} — ${employee}` : '';
 
             if (editingExpense) {
                 const idx = expenses.findIndex(e => e.id === editingExpense.id);
                 if (idx !== -1) {
                     const oldAmount = parseFloat(expenses[idx].amount) || 0;
-                    expenses[idx] = { ...editingExpense, type, amount, costCenter, description, date: new Date(date).toISOString() };
+                    expenses[idx] = { ...editingExpense, type, amount, costCenter, description, date: new Date(date).toISOString(), ...empExtra };
                     // الخزنة بتتصلح بالفرق (من غير ما نلمس الحركة القديمة)
                     const diff = amount - oldAmount;
                     if (Math.abs(diff) >= 0.005) {
@@ -12600,9 +12628,10 @@
                     }
                 }
             } else {
-                expenses.push({ id: newRecordId(), type, amount, costCenter, description, date: new Date(date).toISOString() });
+                expenses.push({ id: newRecordId(), type, amount, costCenter, description, date: new Date(date).toISOString(), ...empExtra });
                 // Deduct from treasury
-                addTreasuryEntry('out', amount, 'نظام', 'expense', description || 'مصروف: ' + type, 'مصروف #' + expenses.length);
+                addTreasuryEntry('out', amount, 'نظام', 'expense', isSal ? (empLabel + (description ? ' — ' + description : '')) : (description || 'مصروف: ' + type), 'مصروف #' + expenses.length);
+                if (isSal) try { logAction('رواتب', `${empLabel}: ${amount.toFixed(2)} ج.م`); } catch (e) {}
             }
             saveExpenses();
             renderExpenses(); updateDashboardStats(); renderTreasury();
@@ -12639,7 +12668,7 @@
                 };
                 tbody.innerHTML = filtered.map(e => `
                     <tr><td>${new Date(e.date).toLocaleDateString('ar-SA')}</td>
-                    <td><span class="expense-type-badge ${typeBadges[e.type] || 'expense-type-other'}"><i class="fas fa-tag"></i> ${e.type}</span></td>
+                    <td><span class="expense-type-badge ${typeBadges[e.type] || 'expense-type-other'}"><i class="fas fa-tag"></i> ${e.type}</span>${e.employee ? `<div style="margin-top:4px;font-size:12.5px;"><span class="badge ${e.salaryKind === 'مرتب' ? 'badge-success' : 'badge-warning'}">${e.salaryKind === 'مرتب' ? 'مرتب' : 'سلفة'}</span> <strong>${escapeHtml(e.employee)}</strong></div>` : ''}</td>
                     <td><strong style="color:var(--danger);">${e.amount.toFixed(2)} ج.م</strong></td>
                     <td><span class="badge badge-info">${e.costCenter || 'عام'}</span></td>
                     <td style="color:var(--text-light);font-size:13px;">${e.description || '-'}</td>
@@ -12660,6 +12689,24 @@
             document.getElementById('expCount').textContent = filtered.length;
             document.getElementById('expToSalesRatio').textContent = ratio + '%';
             document.getElementById('expTopType').textContent = topType ? topType[0] : '-';
+            try { renderSalaryByEmp(filtered); } catch (e) { console.warn('salaryByEmp', e); }
+        }
+        // ملخص الرواتب لكل موظف في الفترة المختارة: سلف + مرتب = الإجمالي
+        function renderSalaryByEmp(list) {
+            const box = document.getElementById('salaryByEmp'); if (!box) return;
+            const m = {};
+            list.filter(e => e.type === 'رواتب' && e.employee).forEach(e => {
+                const k = String(e.employee).trim(), x = m[k] = m[k] || { adv: 0, advN: 0, sal: 0 };
+                if (e.salaryKind === 'مرتب') x.sal += Number(e.amount) || 0; else { x.adv += Number(e.amount) || 0; x.advN++; }
+            });
+            const rows = Object.keys(m).sort((a, b) => (m[b].adv + m[b].sal) - (m[a].adv + m[a].sal));
+            if (!rows.length) { box.innerHTML = ''; return; }
+            const f = n => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+            const T = rows.reduce((t, k) => ({ adv: t.adv + m[k].adv, sal: t.sal + m[k].sal }), { adv: 0, sal: 0 });
+            box.innerHTML = `<div class="card" style="padding:14px;"><h4 style="margin:0 0 10px;"><i class="fas fa-user-tie"></i> الرواتب والسلف حسب الموظف <span style="font-size:12px;color:var(--text-light);font-weight:400;">(في الفترة المختارة)</span></h4>
+                <div class="table-container"><table><thead><tr><th>الموظف</th><th>السلف</th><th>المرتب</th><th>الإجمالي</th></tr></thead><tbody>` +
+                rows.map(k => `<tr><td><strong>${escapeHtml(k)}</strong></td><td style="color:#b9770e;font-weight:700;">${f(m[k].adv)} ج.م${m[k].advN ? ` <span style="font-size:11px;color:var(--text-light);">(${m[k].advN} مرة)</span>` : ''}</td><td style="color:#1e8449;font-weight:700;">${f(m[k].sal)} ج.م</td><td style="font-weight:800;">${f(m[k].adv + m[k].sal)} ج.م</td></tr>`).join('') +
+                `<tr style="background:rgba(0,0,0,0.03);"><td><strong>الإجمالي</strong></td><td style="font-weight:800;">${f(T.adv)} ج.م</td><td style="font-weight:800;">${f(T.sal)} ج.م</td><td style="font-weight:800;">${f(T.adv + T.sal)} ج.م</td></tr></tbody></table></div></div>`;
         }
 
         function filterExpenses() {

@@ -101,6 +101,17 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     assert(r.secShown, 'سعر الوحدة التانية مش ظاهر'); assert(r.red1 === true, 'المفروض أحمر (ربح 0.5%)'); assert(r.red2 === false, 'المفروض مش أحمر بعد التعديل ' + JSON.stringify(r));
     assert(/ربح 10\.6%/.test(r.hint), 'نسبة الربح غلط: ' + r.hint);
   });
+  await test('المصاريف: الرواتب باسم الموظف (سلفة + مرتب) والملخص بيجمع صح', async () => {
+    const add = (name, kind, amt) => p.evaluate(([name, kind, amt]) => { openExpenseModal(); document.getElementById('expenseType').value = 'رواتب'; toggleExpenseEmp();
+      document.getElementById('expenseEmployee').value = name; document.getElementById('expenseSalaryKind').value = kind; document.getElementById('expenseAmount').value = amt; saveExpense(); return expenses.length; }, [name, kind, amt]);
+    const before = await p.evaluate(() => { invoices = []; if (!db.runTransaction) db.runTransaction = () => Promise.resolve(); initExpenseDates(); return expenses.length; });
+    const n0 = await add('', 'سلفة', 100);                    // من غير اسم → مايتحفظش
+    const n1 = await add('مندوب اختبار', 'سلفة', 1500); await p.waitForTimeout(2200);   // قفل الحفظ المزدوج 2 ثانية
+    const n2 = await add('مندوب اختبار', 'مرتب', 3500);
+    const box = await p.evaluate(() => document.getElementById('salaryByEmp').textContent);
+    assert(n0 === before, 'اتحفظ راتب من غير اسم'); assert(n1 === before + 1 && n2 === before + 2, `المفروض اتنين اتحفظوا: ${n1 - before}, ${n2 - before}`);
+    assert(/مندوب اختبار/.test(box) && /1,500/.test(box) && /3,500/.test(box) && /5,000/.test(box), 'الملخص غلط: ' + box.slice(0, 200));
+  });
   await test('مفيش أخطاء ظهرت أثناء الاختبارات', async () => { assert(!p.__errs.length, p.__errs.join(' | ')); });
   await browser.close();
 
