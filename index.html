@@ -3139,9 +3139,9 @@
         <div class="modal">
             <div class="modal-header"><h3 class="modal-title" style="color:var(--danger);"><i class="fas fa-arrow-up"></i> سند صرف</h3><button class="modal-close" onclick="closeModal('treasuryOutModal')">&times;</button></div>
             <div class="modal-body">
-                <div class="form-group"><label class="form-label">الجهة (إلى)</label><select class="form-control" id="treasuryOutParty"><option value="">اختر...</option></select></div>
-                <div class="form-group"><label class="form-label">المبلغ</label><input type="number" class="form-control" id="treasuryOutAmount" placeholder="0.00"></div>
-                <div class="form-group"><label class="form-label">نوع الصرف</label><select class="form-control" id="treasuryOutType"><option value="دفع مورد">دفع لمورد (آجل)</option><option value="مصروفات">مصروفات</option><option value="سحب رصيد">سحب رصيد</option><option value="أخرى">أخرى</option></select></div>
+                <div class="form-group"><label class="form-label">الجهة (إلى)</label><select class="form-control" id="treasuryOutParty" onchange="updateTreasuryOutSupplierInfo()"><option value="">اختر...</option></select><div id="treasuryOutBalInfo" style="display:none;margin-top:8px;padding:8px 12px;border-radius:10px;font-size:14px;line-height:1.8;"></div></div>
+                <div class="form-group"><label class="form-label">المبلغ</label><input type="number" class="form-control" id="treasuryOutAmount" placeholder="0.00" oninput="updateTreasuryOutSupplierInfo()"></div>
+                <div class="form-group"><label class="form-label">نوع الصرف</label><select class="form-control" id="treasuryOutType" onchange="updateTreasuryOutSupplierInfo()"><option value="دفع مورد">دفع لمورد (آجل)</option><option value="مصروفات">مصروفات</option><option value="سحب رصيد">سحب رصيد</option><option value="أخرى">أخرى</option></select></div>
                 <div class="form-group"><label class="form-label">الحساب</label><select class="form-control" id="treasuryOutAccount"><option value="cash">نقدية (الخزنة)</option><option value="bank">البنك</option></select></div>
                 <div class="form-group"><label class="form-label">البيان</label><input type="text" class="form-control" id="treasuryOutNotes" placeholder="بيان الصرف..."></div>
             </div>
@@ -12187,7 +12187,7 @@
                 else if (balance < 0) { balanceClass = 'creditor'; balanceText = Math.abs(balance).toFixed(2) + ' ج.م (له)'; }
                 else balanceText = '0.00 ج.م';
                 return `<tr><td><span class="badge badge-orange">${s.code}</span></td><td><strong>${s.name}</strong></td><td>${s.phone || '-'}</td><td>${s.address || '-'}</td>
-                <td><span class="customer-balance ${balanceClass}">${balanceText}</span></td>
+                <td><span class="customer-balance ${balanceClass}">${balanceText}</span>${String((currentUser && currentUser.role) || '').toLowerCase() === 'warehouse_keeper' ? '' : ` <button class="btn btn-danger btn-sm" style="margin-inline-start:6px;padding:4px 10px;" title="سداد للمورد من الخزنة" onclick="openSupplierPayment('${s.code}')"><i class="fas fa-hand-holding-usd"></i> سداد</button>`}</td>
                 <td>${String((currentUser && currentUser.role) || '').toLowerCase() === 'warehouse_keeper' ? '' : `<button class="btn btn-primary btn-icon btn-sm" onclick='openSupplierModal(${JSON.stringify(s).replace(/'/g, "&#39;")})'><i class="fas fa-edit"></i></button>`}
                 ${currentUser && String(currentUser.role || '').trim().toLowerCase() === 'admin' ? `<button class="btn btn-secondary btn-icon btn-sm" title="تعديل إجمالي المديونية" onclick="openSupplierAdjustmentModal('${s.code}')"><i class="fas fa-balance-scale"></i></button>` : ''}
                 ${String((currentUser && currentUser.role) || '').toLowerCase() === 'warehouse_keeper' ? '' : `<button class="btn btn-danger btn-icon btn-sm" onclick="deleteSupplier('${s.code}')"><i class="fas fa-trash"></i></button>`}</td></tr>`;
@@ -12752,6 +12752,35 @@
             openModal('treasuryInModal');
         }
 
+        // (2026-12-29) رصيد المورد في سند الصرف: ليه عندنا كام، وهيفضل كام بعد السداد
+        function updateTreasuryOutSupplierInfo() {
+            const box = document.getElementById('treasuryOutBalInfo'); if (!box) return;
+            const code = document.getElementById('treasuryOutParty').value;
+            const sup = suppliers.find(x => x.code === code);
+            if (!sup) { box.style.display = 'none'; box.innerHTML = ''; return; }
+            const bal = getSupplierBalance(code), amt = parseFloat(document.getElementById('treasuryOutAmount').value) || 0;
+            const f = n => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            let html = bal > 0.005 ? `ليه عندنا: <strong style="font-size:17px;color:#c0392b;">${f(bal)} ج.م</strong>` : bal < -0.005 ? `عليه لينا (دافعين زيادة): <strong style="font-size:17px;color:#1e8449;">${f(bal)} ج.م</strong>` : `<strong>حسابه صفر</strong> — مالوش حاجة عندنا`;
+            if (amt > 0 && document.getElementById('treasuryOutType').value === 'دفع مورد') {
+                const after = bal - amt;
+                html += `<br>بعد السداد: ${after > 0.005 ? `هيفضل له <strong>${f(after)} ج.م</strong>` : after < -0.005 ? `<strong style="color:#c0392b;">⚠️ هتبقى دافع زيادة ${f(after)} ج.م عن اللي ليه</strong>` : '<strong style="color:#1e8449;">حسابه هيتقفل (صفر) ✓</strong>'}`;
+            }
+            box.style.background = bal > 0.005 ? 'rgba(231,76,60,0.07)' : 'rgba(30,132,73,0.07)';
+            box.innerHTML = html; box.style.display = '';
+        }
+        // زرار "سداد" في قايمة الموردين: يفتح سند الصرف والمورد متختار والمبلغ = المديونية
+        function openSupplierPayment(code) {
+            openTreasuryOutModal();
+            const sel = document.getElementById('treasuryOutParty'); sel.value = code;
+            try { syncEnhancedSelect(sel); } catch (e) {}
+            document.getElementById('treasuryOutType').value = 'دفع مورد';
+            const bal = getSupplierBalance(code);
+            document.getElementById('treasuryOutAmount').value = bal > 0.005 ? (Math.round(bal * 100) / 100) : '';
+            const s = suppliers.find(x => x.code === code);
+            document.getElementById('treasuryOutNotes').value = s ? 'سداد للمورد ' + s.name : '';
+            updateTreasuryOutSupplierInfo();
+            setTimeout(() => { try { const a = document.getElementById('treasuryOutAmount'); a.focus(); a.select(); } catch (e) {} }, 150);
+        }
         function openTreasuryOutModal() {
             const select = document.getElementById('treasuryOutParty');
             select.innerHTML = '<option value="">اختر...</option>' + 
@@ -12760,6 +12789,7 @@
             document.getElementById('treasuryOutAmount').value = '';
             document.getElementById('treasuryOutNotes').value = '';
             enhanceSelectWithSearch(select, { placeholder: 'ابحث باسم المورد أو الكود...' });
+            updateTreasuryOutSupplierInfo();
             openModal('treasuryOutModal');
         }
 
@@ -12803,6 +12833,10 @@
             if (isNaN(amount) || amount <= 0) { showToast('الرجاء إدخال مبلغ صحيح', 'error'); return; }
             const currentBalance = getTreasuryBalance();
             if (amount > currentBalance) { showToast('المبلغ المطلوب أكبر من رصيد الخزنة الحالي!', 'error'); return; }
+            if (type === 'دفع مورد' && suppliers.some(x => x.code === party)) {
+                const sb = getSupplierBalance(party);
+                if (amount > sb + 0.005 && !confirm(`المبلغ (${amount.toFixed(2)} ج.م) أكبر من اللي ليه عندنا (${Math.max(sb, 0).toFixed(2)} ج.م).\nكده هتبقى دافع له زيادة ${(amount - Math.max(sb, 0)).toFixed(2)} ج.م.\n\nتكمل؟`)) return;
+            }
 
             addTreasuryEntry('out', amount, party, 'supplier', notes, type, true, (document.getElementById('treasuryOutAccount') || {}).value || 'cash');
             saveTreasury();

@@ -112,6 +112,18 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     assert(n0 === before, 'اتحفظ راتب من غير اسم'); assert(n1 === before + 1 && n2 === before + 2, `المفروض اتنين اتحفظوا: ${n1 - before}, ${n2 - before}`);
     assert(/مندوب اختبار/.test(box) && /1,500/.test(box) && /3,500/.test(box) && /5,000/.test(box), 'الملخص غلط: ' + box.slice(0, 200));
   });
+  await test('سداد مورد: الزرار بيفتح سند الصرف بالمورد ومديونيته، والرصيد بعد السداد بيتحسب', async () => {
+    const r = await p.evaluate(() => {
+      suppliers.push({ code: 'SUPX', name: 'مورد اختبار' }); const orig = window.getSupplierBalance; window.getSupplierBalance = c => c === 'SUPX' ? 12500 : orig(c);
+      openSupplierPayment('SUPX');
+      const a = document.getElementById('treasuryOutAmount').value, sel = document.getElementById('treasuryOutParty').value, t1 = document.getElementById('treasuryOutBalInfo').textContent;
+      document.getElementById('treasuryOutAmount').value = 5000; updateTreasuryOutSupplierInfo(); const t2 = document.getElementById('treasuryOutBalInfo').textContent;
+      window.getSupplierBalance = orig; closeModal('treasuryOutModal');
+      return { a, sel, t1, t2 };
+    });
+    assert(r.sel === 'SUPX' && r.a === '12500', 'المورد/المبلغ مش متحطين: ' + JSON.stringify(r));
+    assert(/12,500\.00/.test(r.t1) && /7,500\.00/.test(r.t2), 'الرصيد غلط: ' + r.t1 + ' | ' + r.t2);
+  });
   await test('مفيش أخطاء ظهرت أثناء الاختبارات', async () => { assert(!p.__errs.length, p.__errs.join(' | ')); });
   await browser.close();
 
