@@ -7494,16 +7494,18 @@
             const to = accVal('accTreeTo', accTodayStr());
             const bals = accBalances(-Infinity, accEndMs(to));
             const rows = [];
+            // (2026-12-30) الموردين بيظهروا سطر واحد بإجمالي المديونية (من غير كل مورد لوحده) — التفاصيل في قايمة الموردين أو الأستاذ
+            const ACC_TREE_TOTAL_ONLY = { '2101': { unit: 'مورد', link: 'suppliers', linkText: 'تفاصيل كل مورد' } };
             const walk = (code, depth) => {
-                const s = accSum(bals, code), kids = accChildren(code, bals), open = !!accTreeOpen[code];
-                const isLeaf = !kids.length;
+                const s = accSum(bals, code), totalOnly = ACC_TREE_TOTAL_ONLY[code], kids = accChildren(code, bals), open = !!accTreeOpen[code];
+                const isLeaf = !kids.length || !!totalOnly;
                 const dynBase = accFind(code) && accFind(code).dyn;
                 rows.push(`<tr style="${depth === 0 ? 'background:#f3f1ff;font-weight:800;' : depth === 1 ? 'font-weight:700;' : ''}"><td style="padding-right:${8 + depth * 20}px;white-space:nowrap;">
                     ${!isLeaf ? `<a href="javascript:void(0)" onclick="accTreeOpen['${code}']=!accTreeOpen['${code}'];renderAccounting()" style="text-decoration:none;">${open ? '▾' : '▸'}</a>` : '<span style="opacity:.3;">•</span>'}
-                    <span style="color:var(--text-light);font-size:12px;">${escapeHtml(code.includes(':') ? '' : code)}</span> ${escapeHtml(accName(code))}${dynBase ? ` <span style="font-size:11px;color:var(--text-light);">(${kids.length})</span>` : ''}</td>
+                    <span style="color:var(--text-light);font-size:12px;">${escapeHtml(code.includes(':') ? '' : code)}</span> ${escapeHtml(accName(code))}${dynBase ? ` <span style="font-size:11px;color:var(--text-light);">(${kids.length}${totalOnly ? ' ' + totalOnly.unit : ''})</span>` : ''}${totalOnly ? ` <a href="javascript:void(0)" onclick="showSection('${totalOnly.link}')" style="font-size:11.5px;margin-inline-start:6px;">${totalOnly.linkText}</a>` : ''}</td>
                     <td>${accF(s.dr)}</td><td>${accF(s.cr)}</td><td><strong style="color:${s.bal < -0.004 ? 'var(--danger)' : 'inherit'};">${accF(s.bal)}</strong></td>
                     <td><a href="javascript:void(0)" onclick="accOpenLedger('${code.replace(/'/g, "\\'")}')">الأستاذ</a></td></tr>`);
-                if (open) kids.forEach(k => walk(k, depth + 1));
+                if (open && !totalOnly) kids.forEach(k => walk(k, depth + 1));
             };
             ['1', '2', '3', '4', '5'].forEach(c => walk(c, 0));
             return accDateInputs('accTree', null, to, false) +

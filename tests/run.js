@@ -140,6 +140,10 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     });
     assert(r.cashBlocked, 'اتصرف 500 كاش والخزنة فيها 100 بس: ' + JSON.stringify(r.toasts));
   });
+  await test('شجرة الحسابات: الموردين سطر واحد بالإجمالي من غير كل مورد', async () => {
+    const r = await p.evaluate(() => { try { accTreeOpen['2'] = true; const h = accRenderTree(); return { ok: /الموردين/.test(h), perSup: /accTreeOpen\['2101:/.test(h) || /accOpenLedger\('2101:/.test(h), link: /تفاصيل كل مورد/.test(h) }; } catch (e) { return { err: e.message }; } });
+    assert(!r.err, r.err); assert(r.ok && r.link && !r.perSup, JSON.stringify(r));
+  });
   await test('مفيش أخطاء ظهرت أثناء الاختبارات', async () => { assert(!p.__errs.length, p.__errs.join(' | ')); });
   await browser.close();
 
